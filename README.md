@@ -1,0 +1,153 @@
+<div align="center">
+
+<img src="assets/favicon.svg" width="72" alt="GTO Lab logo">
+
+# GTO Lab
+
+**A poker GTO solver and study lab that runs entirely in your browser.**
+
+Solve flop, turn and river spots, study preflop and push/fold with ICM,<br>
+practise against the solver and review your own hands. Free, private, nothing to install.
+
+[![Live demo](https://img.shields.io/badge/demo-live-e5484d?style=flat-square)](https://solomonloveorange.github.io/poker-gto-lab/)
+[![Tests](https://img.shields.io/github/actions/workflow/status/SolomonLoveOrange/poker-gto-lab/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/SolomonLoveOrange/poker-gto-lab/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3f7ad6?style=flat-square)](LICENSE)
+![Vanilla JavaScript](https://img.shields.io/badge/vanilla-JavaScript-f7df1e?style=flat-square&logo=javascript&logoColor=black)
+![Dependencies: 0](https://img.shields.io/badge/dependencies-0-2ea56b?style=flat-square)
+
+### [**▶ Try it live**](https://solomonloveorange.github.io/poker-gto-lab/) &nbsp;·&nbsp; [How it works](docs/how-it-works.md) &nbsp;·&nbsp; [Report a bug](https://github.com/SolomonLoveOrange/poker-gto-lab/issues)
+
+<img src="docs/images/solver.png" alt="The postflop solver showing the button's strategy on a K72 rainbow flop, hand by hand on a 13 by 13 grid" width="100%">
+
+</div>
+
+## Features
+
+| Tool | What it does |
+|---|---|
+| 🎯 **Postflop solver** | Solves any flop, turn or river spot with Discounted CFR. Pick bet sizes, see every hand's strategy, EV and equity, and click through the whole game tree, dealing turn and river cards as you go. |
+| 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
+| 🃏 **Preflop** | Big-blind defence against any opener, including 3-bets, 4-bets and all-ins, from a simplified preflop model. |
+| ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
+| 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
+| 🎮 **Practice** | Play turn and river spots against the solver and see how much EV each decision cost. |
+| 🧠 **Trainer** | Quick drills for opens, shoves, calls and ICM spots, with a streak counter and a list of your mistakes. |
+| 📝 **Hand review** | Import PokerStars or GGPoker hand histories, find leaks, replay hands and send any street to the solver. |
+| 💾 **Saved spots** | Save solved spots and your own opening charts. They stay in your browser. |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/preflop.png" alt="Preflop model: big blind defence against a button open"><br><sub><b>Preflop</b>: big-blind defence against a button open</sub></td>
+    <td width="50%"><img src="docs/images/pushfold.png" alt="Push/fold ranges at 10 big blinds"><br><sub><b>Push/fold</b>: shove and call ranges at 10 bb, with EV per hand</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/practice.png" alt="Practice mode: playing a river spot against the solver"><br><sub><b>Practice</b>: play a spot against the solver</sub></td>
+    <td><img src="docs/images/replayer.png" alt="Hand review with the hand replayer"><br><sub><b>Hand review</b>: replay a hand, then solve any street</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/equity.png" alt="Equity calculator: AhKh against a button range on K72"><br><sub><b>Equity</b>: a hand against a range, exact on any board</sub></td>
+    <td><img src="docs/images/trainer.png" alt="Trainer: an ICM shove drill on the bubble"><br><sub><b>Trainer</b>: ICM shove drills on the bubble</sub></td>
+  </tr>
+</table>
+
+## Quick start
+
+**Use it online:** open the [live demo](https://solomonloveorange.github.io/poker-gto-lab/). Nothing to install.
+
+**Run it on your computer:** GTO Lab is plain HTML and JavaScript with no build step, but it must be opened through a local web server (browsers block ES modules and Web Workers on `file://` pages). Any of these work:
+
+```bash
+git clone https://github.com/SolomonLoveOrange/poker-gto-lab.git
+cd poker-gto-lab
+
+npm start                      # Node.js: serves on http://localhost:8080
+# or
+python -m http.server 8080     # Python: then open http://localhost:8080
+```
+
+In **VS Code**, install the *Live Server* extension, then right-click `index.html` → **Open with Live Server**.
+
+## How it works
+
+- **Postflop:** Discounted CFR (α = 1.5, β = 0, γ = 2), vectorised over all combos, with exact card removal and a linear-time showdown sweep. Chance nodes deal every turn and river card, so all-ins run out exactly.
+- **Threads:** the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
+- **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
+- **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville).
+- **Preflop:** a model where all-ins use exact equity and pots that reach the flop are shared by equity plus a position bonus.
+
+👉 The full write-up, with diagrams, is in **[docs/how-it-works.md](docs/how-it-works.md)**.
+
+### Typical solve times
+
+The built-in examples, measured on a single thread. Wider ranges and more bet sizes make trees bigger; more threads make them faster.
+
+| Spot | Memory | Time to within about 1% of the pot |
+|---|---|---|
+| River (two or three sizes each, one raise) | about 1 MB | under 1 second |
+| Turn (one or two sizes each, one raise) | about 15 MB | about 15 seconds |
+| Flop (one size each, no raises) | 0.3–0.6 GB | 1.5–2 minutes |
+
+## Project structure
+
+```
+poker-gto-lab/
+├── index.html              # the whole app shell and styles
+├── src/
+│   ├── app.js              # navigation and start-up
+│   ├── storage.js          # saving (browser storage)
+│   ├── open-charts.js      # opening-range charts
+│   ├── engine/             # pure poker maths, no DOM: runs in the browser or Node
+│   │   ├── poker.js        #   cards, hand evaluation, ranges
+│   │   ├── postflop.js     #   game tree + Discounted CFR solver
+│   │   ├── preflop.js      #   preflop model
+│   │   ├── pushfold.js     #   push/fold equilibrium (CFR+)
+│   │   ├── icm.js          #   Independent Chip Model
+│   │   └── hand-history.js #   PokerStars / GGPoker parser and stats
+│   ├── solver/             # multi-threaded solving with Web Workers
+│   └── ui/                 # one module per page
+├── data/                   # equity table and sample hands
+├── tests/                  # node:test suite
+├── tools/                  # scripts that rebuild the data files
+└── docs/                   # write-up and screenshots
+```
+
+## Testing
+
+```bash
+npm test
+```
+
+Runs 26 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+
+- the hand evaluator ranks every category correctly;
+- the solver reaches the textbook answer of a classic river toy game;
+- the multi-threaded solver matches the single-threaded one exactly;
+- the memory estimate matches the real tree;
+- 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call);
+- winner-take-all ICM equals chip EV;
+- chips are conserved in every parsed hand history.
+
+Tests run automatically on every push with GitHub Actions.
+
+## Roadmap
+
+- [ ] Calibrate the preflop position edge from real flop solves
+- [ ] Send preflop ranges straight to the postflop solver
+- [ ] More preflop spots (3-bet pots from every position)
+- [ ] Export solved spots and share them by link
+
+## Disclaimer
+
+GTO Lab is a **study tool**, meant for use between sessions. Using a solver or any other real-time help while playing breaks the rules of most poker sites. Solver output is an approximation of game-theory-optimal play for the tree and ranges you give it, and the preflop page is a simplified model.
+
+## References
+
+- N. Brown and T. Sandholm, *Solving Imperfect-Information Games via Discounted Regret Minimization*, AAAI 2019.
+- O. Tammelin, *Solving Large Imperfect Information Games Using CFR+*, 2014.
+- M. Zinkevich, M. Johanson, M. Bowling and C. Piccione, *Regret Minimization in Games with Incomplete Information*, NIPS 2007.
+
+## License
+
+[MIT](LICENSE) © 2026 SolomonLoveOrange

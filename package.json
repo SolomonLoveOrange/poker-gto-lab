@@ -1,0 +1,22 @@
+{
+  "name": "poker-gto-lab",
+  "version": "3.0.0",
+  "description": "A poker GTO solver and study lab for No-Limit Hold'em that runs entirely in the browser.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "SolomonLoveOrange",
+  "homepage": "https://solomonloveorange.github.io/poker-gto-lab/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SolomonLoveOrange/poker-gto-lab.git"
+  },
+  "keywords": ["poker", "gto", "solver", "cfr", "game-theory", "texas-holdem", "icm", "push-fold"],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "npx --yes serve@14 -l 8080 .",
+    "test": "node --test"
+  }
+}

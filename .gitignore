@@ -1,0 +1,16 @@
+# Dependencies and logs
+node_modules/
+npm-debug.log*
+
+# Editors and operating systems
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build output from tools/
+tools/equity169
+*.exe
+*.o
