@@ -53,7 +53,7 @@ async function renderHome() {
 
 function boot(data = {}) {
   route();
-  setRangePresets(() => RFI_POSITIONS.map(p => ({ name: `${p} open chart`, text: chartText(p) })));
+  setRangePresets(() => RFI_POSITIONS.map(p => ({ name: `${p} open chart`, text: chartText(p), seat: p })));
   initSolver(data.sv);
   initCharts();
   initAnalyzer();

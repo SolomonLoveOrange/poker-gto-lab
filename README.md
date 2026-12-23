@@ -26,7 +26,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 | Tool | What it does |
 |---|---|
 | 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100 and 125% of the pot. |
-| 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and bet sizes for each street. Load examples and save spots. |
+| 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Load examples and save spots. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
 | ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
@@ -130,7 +130,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 47 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 49 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -155,7 +155,8 @@ These limits are there by design:
 - **Its ranges are approximate.** Play after the flop is estimated, using results measured for the button and big blind for every pair of seats. Use them to learn the shape of each range, not exact percentages. Two known weak spots: players facing a 3-bet probably go all-in too often instead of making a 4-bet, and pots with three players are the least certain.
 - **After the flop, two players only.** A hand with three players stops when they reach the flop.
 - **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all five sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
-- **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. Raises are always 60% of the pot, once per street. Set up your own spot for anything else.
+- **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. In a spot you set up yourself, you choose the sizes for both players.
+- **There are five bet sizes**, 33, 50, 75, 100 and 125% of the pot. Raises are always 60% of the pot, once per street.
 - **Flop solves need memory**, from 0.1 GB to about 6 GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB, the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
 - **Saved spots stay in your browser.** They can't be shared by link.
 

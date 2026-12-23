@@ -82,9 +82,10 @@ export function pickCard(anchor, used, onPick) {
 // ---- range editor dialog (paint the grid, use a preset, or type a range) ----
 let dlg, presetSource = () => [];
 export function setRangePresets(fn) { presetSource = fn; }
+// onApply(text, seat): seat is set when the range started from one of the presets
 export function editRange(title, text, onApply) {
   dlg ??= buildDialog();
-  let cw;
+  let cw, seat;
   try { cw = classWeights(parseRange(text)); } catch { cw = new Float64Array(169); }
   $('#reTitle').textContent = title;
   const grid = $('#reGrid'), txt = $('#reText'), w = $('#reWeight'), wv = $('#reWeightVal');
@@ -115,11 +116,11 @@ export function editRange(title, text, onApply) {
     catch (e) { $('#reErr').textContent = e.message; }
   };
   w.oninput = () => { wv.textContent = w.value + '%'; };
-  $('#rePreset').onchange = e => { const p = presets[+e.target.value]; if (p) { cw = classWeights(parseRange(p.text)); sync(); } e.target.value = ''; };
-  $('#reClear').onclick = () => { cw = new Float64Array(169); sync(); };
-  $('#reAll').onclick = () => { cw = new Float64Array(169).fill(1); sync(); };
-  $('#reTop').onclick = () => { cw = topRange(parseFloat($('#reTopPct').value) / 100); sync(); };
-  $('#reApply').onclick = () => { dlg.close(); onApply(rangeToText(cw)); };
+  $('#rePreset').onchange = e => { const p = presets[+e.target.value]; if (p) { cw = classWeights(parseRange(p.text)); seat = p.seat; sync(); } e.target.value = ''; };
+  $('#reClear').onclick = () => { cw = new Float64Array(169); seat = undefined; sync(); };
+  $('#reAll').onclick = () => { cw = new Float64Array(169).fill(1); seat = undefined; sync(); };
+  $('#reTop').onclick = () => { cw = topRange(parseFloat($('#reTopPct').value) / 100); seat = undefined; sync(); };
+  $('#reApply').onclick = () => { dlg.close(); onApply(rangeToText(cw), seat); };
   $('#reCancel').onclick = () => dlg.close();
   txt.value = text; $('#reErr').textContent = ''; redraw();
   dlg.showModal();

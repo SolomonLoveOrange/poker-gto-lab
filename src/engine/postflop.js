@@ -12,7 +12,7 @@ export const boardKey = b => [...b].sort((x, y) => x - y).reduce((k, c) => k * 5
 // cfg: { board:[card ints], pot, stack, oopBets, ipBets, raises (% pot), maxRaises, addAllIn, allInAt }
 // oopBets / ipBets / raises: one list for every street ([33, 75]), or one list per street ([[33], [75], [75]] = flop, turn, river)
 const betsOn = (list, street) => (Array.isArray(list[0]) ? list[street] || [] : list);
-// Sizes as people type them: "33, 75" for every street, or "33 / 75 / 75, 150" for flop / turn / river
+// Sizes as text: "33, 75" for every street, or "33 / 75 / 75, 150" for flop / turn / river
 export function parseSizes(text) {
   const one = s => s.split(/[,\s]+/).filter(Boolean).map(Number).filter(x => x > 0 && x <= 1000), parts = String(text ?? '').split('/');
   if (parts.length !== 1 && parts.length !== 3) throw new Error('Write sizes as one list, or as three lists for flop / turn / river.');

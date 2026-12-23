@@ -1,6 +1,7 @@
 // Below the hand on the solver page: set up any spot yourself, saved spots, and the solver settings.
 import { parseRange, parseCards, removeDead, classWeights } from '../engine/poker.js';
 import { parseSizes } from '../engine/postflop.js';
+import { POST, SEATS } from '../engine/table.js';
 import { $, $$, esc, miniGrid, cardHTML, editRange, pickCard, combosOf } from './common.js';
 import { local, listSpots, addSpot, deleteSpot } from '../storage.js';
 
@@ -16,7 +17,23 @@ export const BET_SIZES = [33, 50, 75, 100, 125];
 const ALL = BET_SIZES.join(', ');
 // Someone who only called before the flop rarely bets first, so that player gets one size for it. This saves a quarter of the memory or more.
 export function flopSizes(pot, sizes) { const l = sizes.join(', '); return { ob: `${pot.raiser === 0 ? l : sizes[0]} / 75 / 75`, ib: `${l} / 75 / 75`, ...RAISES.flop, ai: false }; }
-export const LATER = { turn: { ob: ` / ${ALL} / 75`, ib: ` / ${ALL} / 75`, rs: '60', mr: 1, ai: false }, river: { ob: ALL, ib: ALL, rs: '60', mr: 1, ai: false } };
+const LATER = { turn: { ob: ` / ${ALL} / 75`, ib: ` / ${ALL} / 75`, rs: '60', mr: 1, ai: false }, river: { ob: ALL, ib: ALL, rs: '60', mr: 1, ai: false } };
+
+// Your own spot works the same way: pick the sizes for the street it starts on. own: that spot, for the sizes once another card is dealt.
+export function laterSizes(street, own) {
+  const l = LATER[street]; if (!own) return l;
+  return { ob: /\d/.test(own.ob) ? l.ob : '', ib: /\d/.test(own.ib) ? l.ib : '', ...(own.mr ? { rs: l.rs, mr: l.mr } : RAISES.none), ai: !!own.ai }; // someone who may not bet or raise can't do it later either
+}
+// What is picked in the form, from a spot's sizes as text, and back. street: 0 = the spot starts on the flop, 1 = turn, 2 = river.
+export function picksOf(p, street) {
+  const on = text => { try { const l = parseSizes(text); return Array.isArray(l[0]) ? l[street] || [] : l; } catch { return []; } };
+  return { ob: on(p.ob), ib: on(p.ib), raises: +p.mr > 0 && on(p.rs).length > 0, ai: !!p.ai };
+}
+export function textOf(picks, street) {
+  const text = (now, later) => [0, 1, 2].map(i => (i === street ? now : i > street ? later : '')).join(' / '), bets = l => (l.length ? text(l.join(', '), '75') : '');
+  return { ob: bets(picks.ob), ib: bets(picks.ib), ...(picks.raises ? { rs: text('60', street ? '60' : ''), mr: 1 } : RAISES.none), ai: picks.ai };
+}
+export const pickButtons = (options, on) => options.map(x => `<button type="button" class="ghost sm" data-x="${x}" aria-pressed="${on.includes(x)}">${x}</button>`).join('');
 
 // names: who acts first and last. ob, ib, rs: bet and raise sizes, in % of the pot. mr: most raises in one round. ai: always add all-in.
 export const EXAMPLES = [
@@ -24,7 +41,7 @@ export const EXAMPLES = [
   { name: 'Turn · BTN vs BB after a flop bet and call', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s'], pot: 11, stack: 89, ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: true,
     oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, 98o, 97o, 87o, 76o',
     ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
-  { name: 'River · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s', '9h'], pot: 11, stack: 89, ob: '33, 75', ib: '33, 75, 150', rs: '60', mr: 1, ai: true,
+  { name: 'River · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s', '9h'], pot: 11, stack: 89, ob: '33, 75', ib: '33, 75, 125', rs: '60', mr: 1, ai: true,
     oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, A2s:0.5, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, Q9o, J9o, T9o, 98o, 97o, 87o, 76o, 65o',
     ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
   { name: 'River · 3-bet pot, SB vs BTN', names: ['SB', 'BTN'], board: ['Ad', 'Tc', '6s', '3h', '3c'], pot: 36, stack: 82, ob: '33, 75, 125', ib: '50, 100', rs: '50', mr: 1, ai: false,
@@ -33,7 +50,8 @@ export const EXAMPLES = [
 ];
 const CORES = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4) - 1));
 const DEFAULT_SET = { target: 0.5, maxSeconds: 300, memLimit: 2000, threads: CORES };
-let S = null, settings = { ...DEFAULT_SET, ...local.get('solverSettings', {}) }, estTimer = null, client = null, play = null;
+const STREETS = ['flop', 'turn', 'river'];
+let S = null, picks = null, options = BET_SIZES, settings = { ...DEFAULT_SET, ...local.get('solverSettings', {}) }, estTimer = null, client = null, play = null;
 const listeners = [];
 
 // { target (% of pot), maxSeconds, memLimit (MB), threads }
@@ -71,8 +89,9 @@ export function initSetup({ solver, onPlay, restore }) {
   client = solver; play = onPlay;
   $('#svExample').innerHTML = '<option value="">Load an example…</option>' + EXAMPLES.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('');
   $('#svExample').onchange = e => { const p = EXAMPLES[+e.target.value]; e.target.value = ''; if (p) { fill(p); submit(); } };
-  $('#svOOP').onclick = () => editRange('Range of the player who acts first', S.oop, t => { S.oop = t; renderRanges(); });
-  $('#svIP').onclick = () => editRange('Range of the player who acts last', S.ip, t => { S.ip = t; renderRanges(); });
+  const edited = (k, key) => (text, seat) => { S[key] = text; if (seat) S.names = namesWith(S.names, k, seat); renderRanges(); renderSizes(); };
+  $('#svOOP').onclick = () => editRange('Range of the player who acts first', S.oop, edited(0, 'oop'));
+  $('#svIP').onclick = () => editRange('Range of the player who acts last', S.ip, edited(1, 'ip'));
   $('#svForm').addEventListener('submit', e => { e.preventDefault(); submit(); });
   $('#svForm').addEventListener('input', () => queueEstimate());
   $('#svSave').onclick = saveForm;
@@ -94,18 +113,27 @@ export function submit() {
   play(spot);
   return true;
 }
+// The names [acts first, acts last] once player k gets the opening chart of a seat. A name that can't be right is dropped: the
+// button never acts first after the flop, the small blind never last, and both players must be in the right order.
+export function namesWith(names, k, seat) {
+  const out = [names?.[0] ?? null, names?.[1] ?? null], order = s => POST[SEATS.indexOf(s)];
+  out[k] = seat === ['BTN', 'SB'][k] ? null : seat;
+  if (out[k] && order(out[0]) >= order(out[1])) out[1 - k] = null;
+  return out;
+}
 export function fill(p) {
   S = { board: [...p.board, null, null, null, null, null].slice(0, 5), oop: p.oop, ip: p.ip, names: p.names || null };
-  $('#svPot').value = p.pot; $('#svStack').value = p.stack; $('#svOB').value = p.ob; $('#svIB').value = p.ib;
-  $('#svRS').value = p.rs; $('#svMR').value = p.mr; $('#svAI').checked = !!p.ai; $('#svErr').textContent = '';
-  renderBoard(); renderRanges(); queueEstimate();
+  picks = picksOf(p, startStreet()); options = [...new Set([...BET_SIZES, ...picks.ob, ...picks.ib])].sort((a, b) => a - b); // an older saved spot can have other sizes
+  $('#svPot').value = p.pot; $('#svStack').value = p.stack; $('#svErr').textContent = '';
+  renderBoard(); renderRanges(); renderSizes(); queueEstimate();
 }
 // Puts a spot in the form and shows the form, so it can be changed or saved
 export function openForm(spot) { fill(spot); $('#svOwn').open = true; $('#svOwn').scrollIntoView({ block: 'start' }); }
 function formValues() {
-  return { pot: +$('#svPot').value, stack: +$('#svStack').value, ob: $('#svOB').value, ib: $('#svIB').value, rs: $('#svRS').value, mr: +$('#svMR').value, ai: $('#svAI').checked };
+  return { pot: +$('#svPot').value, stack: +$('#svStack').value, ...textOf(picks, startStreet()) };
 }
 const boardCards = () => { const b = []; for (const c of S.board) { if (!c) break; b.push(c); } return b; };
+const startStreet = () => Math.max(0, boardCards().length - 3);
 
 function renderBoard() {
   const el = $('#svBoard');
@@ -115,7 +143,7 @@ function renderBoard() {
     pickCard(b, S.board.filter((c, k) => c && k !== i), c => {
       S.board[i] = c || null;
       if (!c) for (let k = i + 1; k < 5; k++) S.board[k] = null;
-      renderBoard(); renderRanges(); queueEstimate();
+      renderBoard(); renderRanges(); renderSizes(); queueEstimate();
       const next = S.board.findIndex(x => !x);
       if (c && next >= 0 && next < 3) $(`.slot[data-i="${next}"]`, el).click();
     });
@@ -130,9 +158,22 @@ function renderRanges() {
     const el = $('#' + id);
     let cw, n = 0;
     try { const w = parseRange(txt); cw = classWeights(w); n = removeDead(w, dead).reduce((a, b) => a + b, 0); } catch { cw = new Float64Array(169); }
-    el.innerHTML = `<div class="mg"></div><div><b>${label}${S.names ? ` · ${esc(S.names[k])}` : ''}</b><span>${n.toFixed(0)} combos · ${(combosOf(cw) / 13.26).toFixed(0)}% of hands</span></div><span class="mute small">Edit</span>`;
+    el.innerHTML = `<div class="mg"></div><div><b>${label}${S.names?.[k] ? ` · ${esc(S.names[k])}` : ''}</b><span>${n.toFixed(0)} combos · ${(combosOf(cw) / 13.26).toFixed(0)}% of hands</span></div><span class="mute small">Edit</span>`;
     miniGrid($('.mg', el), cw);
   }
+}
+function renderSizes() {
+  const el = $('#svSizes'), street = startStreet(), who = k => esc(S.names?.[k] || ['First player', 'Last player'][k]);
+  const row = (key, label, html) => `<div role="group" aria-label="${label}"><b class="small">${label}</b><div class="row picks" data-key="${key}" style="margin-top:6px">${html}</div></div>`;
+  const toggle = (key, label) => `<button type="button" class="ghost sm" data-x="${key}" aria-pressed="${picks[key]}">${label}</button>`;
+  const later = ['The turn and river get all five sizes when you deal them.', 'The river gets all five sizes when you deal it.', ''][street];
+  el.innerHTML = row('ob', `${who(0)} can bet, in % of the pot`, pickButtons(options, picks.ob)) + row('ib', `${who(1)} can bet, in % of the pot`, pickButtons(options, picks.ib)) + row('more', 'Also allow', toggle('raises', 'Raises') + toggle('ai', 'All-in at any time'))
+    + `<p class="mute small" style="margin:0">Pick what each player may do on the ${STREETS[street]}. The solver works out how often to do it with every hand. More choices need more memory and time. A raise is 60% of the pot. ${later}</p>`;
+  $$('button', el).forEach(b => b.onclick = () => {
+    const key = b.parentElement.dataset.key, x = b.dataset.x;
+    if (key === 'more') picks[x] = !picks[x]; else picks[key] = options.filter(y => (y === +x) !== picks[key].includes(y));
+    renderSizes(); $(`[data-key="${key}"] [data-x="${x}"]`, el).focus(); queueEstimate();
+  });
 }
 function queueEstimate() {
   clearTimeout(estTimer);
@@ -140,8 +181,9 @@ function queueEstimate() {
   estTimer = setTimeout(async () => {
     const el = $('#svEst');
     try {
-      const { cfg, weights } = spotJob({ ...S, ...formValues() }), e = await client.estimate(cfg, weights), over = e.bytes > settings.memLimit * 1e6;
-      el.innerHTML = `Needs about <b class="${over ? 'neg' : ''}">${gb(e.bytes)}</b> of memory${over ? `, over your ${gb(settings.memLimit * 1e6)} limit` : ''}`;
+      const { cfg, weights } = spotJob({ ...S, ...formValues() }), e = await client.estimate(cfg, weights), over = e.bytes > settings.memLimit * 1e6, more = over && memoryFor(e.bytes);
+      el.innerHTML = `Needs about <b class="${over ? 'neg' : ''}">${gb(e.bytes)}</b> of memory${over ? `, more than your ${settings.memLimit / 1000} GB limit. Turn something off${more ? ` or <button type="button" class="ghost sm">allow ${more / 1000} GB</button>` : '.'}` : ''}`;
+      if (more) $('button', el).onclick = () => setMemory(more);
     } catch (err) { el.textContent = err.message; }
   }, 250);
 }

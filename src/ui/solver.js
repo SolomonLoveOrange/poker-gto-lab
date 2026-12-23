@@ -7,7 +7,7 @@ import { SEATS, buildTable, chance, decodeTable, flopSpot, rangesAt } from '../e
 import { SolverClient } from '../solver/client.js';
 import { estimate } from '../solver/coordinator.js';
 import { $, $$, actionColors, actionStyle, cardHTML, combosOf, drawGrid, esc, num, pct } from './common.js';
-import { BET_SIZES, LATER, fill, flopSizes, gb, initSetup, memoryFor, onSettings, openForm, setMemory, solveSeconds, solverSettings, spotJob, submit } from './setup.js';
+import { BET_SIZES, fill, flopSizes, gb, initSetup, laterSizes, memoryFor, onSettings, openForm, pickButtons, setMemory, solveSeconds, solverSettings, spotJob, submit } from './setup.js';
 import { local } from '../storage.js';
 
 const RARE = 0.005;                                      // an action taken less often than this is called rare
@@ -77,14 +77,13 @@ function stageNow() {
   if (i >= 0) return { spot: steps[i].spot, key: steps[i].spot.key, level: steps[i].spot.board.length - 3, from: i + 1 };
   const spot = solverSpot(); return spot && { spot, key: keyOf(spot), level: 0, from: steps.findIndex(s => s.k === 'flop') + 1 || 1 };
 }
-// The turn or river as a spot of its own: the hands both players still have, the pot and the money behind. null if it should not be
-// solved again: the sizes were set by hand, or a player never gets here.
+// The turn or river as a spot of its own: the hands both players still have, the pot and the money behind. null if a player
+// never gets here, so there is nothing to solve.
 function nextSpot(card) {
-  if (own()) return null;
   const { spot, key, level, from } = stageNow(), c = parseCard(card), { run, expl } = levels[level].solved;
   const weights = rep.combos.map(w => { const top = Math.max(...w); return w.map((x, i) => (x < 0.005 * top || COMBOS[i].includes(c) ? 0 : x)); }); // hands that almost never get here only cost time
   if (weights.some(w => !(w.reduce((a, b) => a + b, 0) > 1e-6))) return null;
-  return { board: [...board(), card], pot: rep.pot, stack: spot.stack - rep.contrib[0], paid: (spot.paid || 0) + rep.contrib[0], weights, ...LATER[STREETS[rep.street]],
+  return { board: [...board(), card], pot: rep.pot, stack: spot.stack - rep.contrib[0], paid: (spot.paid || 0) + rep.contrib[0], weights, ...laterSizes(STREETS[rep.street], own() && potNow()),
     rough: spot.rough || expl > solverSettings().target, key: JSON.stringify([level ? key : '', run, steps.slice(from).map(s => s.a ?? s.card), card]) };
 }
 
@@ -302,7 +301,7 @@ function dealFlop(pot) {
   const deal = cards => { lastFlop = cards; go([...steps, { k: 'flop', cards, sizes: sizesFor(pot) }]); };
   const el = scene({ title: 'Deal the flop', text: `${nameOf(pot, 0)} and ${nameOf(pot, 1)} see the flop. Pick three cards.`, ranges: startRanges(pot, pot),
     body: `<div class="deal">${deck([])}<div><div class="row"><button type="button" class="ghost" id="hdRandom">Random flop</button>${lastFlop ? `<button type="button" class="ghost" id="hdSame">Same flop as before ${lastFlop.map(chip).join('')}</button>` : ''}</div>
-      <h3 style="margin-top:18px">Bet sizes on the flop, in % of the pot</h3><div class="row" id="hdSizes" role="group" aria-label="Bet sizes on the flop" style="margin-top:8px"></div><p class="small" id="hdNeed" role="status" style="margin:8px 0 0"></p>
+      <h3 style="margin-top:18px">Bet sizes on the flop, in % of the pot</h3><div class="row picks" id="hdSizes" role="group" aria-label="Bet sizes on the flop" style="margin-top:8px"></div><p class="small" id="hdNeed" role="status" style="margin:8px 0 0"></p>
       <p class="mute small" style="margin:8px 0 0">The turn and river always have all five sizes. A bet of more than two thirds of the stack becomes all-in.${pot.raiser === 1 ? ` ${esc(nameOf(pot, 0))} only called before the flop, so ${esc(nameOf(pot, 0))} gets one size for betting first.` : ''} The flop is solved as soon as you pick the third card.</p></div></div>` });
   $$('.pc', el).forEach(b => b.onclick = () => {
     const c = b.dataset.c; picked = picked.includes(c) ? picked.filter(x => x !== c) : [...picked, c];
@@ -325,7 +324,7 @@ function sizesFor(pot) {
 }
 function sizeButtons(pot) {
   const sizes = sizesFor(pot), bytes = need(pot, sizes), ok = fits(bytes), more = !ok && memoryFor(bytes), t = bytes && seconds(bytes, sizes), { maxSeconds, memLimit } = solverSettings();
-  $('#hdSizes').innerHTML = BET_SIZES.map(x => `<button type="button" class="ghost sm" data-x="${x}" aria-pressed="${sizes.includes(x)}">${x}</button>`).join('');
+  $('#hdSizes').innerHTML = pickButtons(BET_SIZES, sizes);
   $$('#hdSizes button').forEach(b => b.onclick = () => {
     const x = +b.dataset.x, next = sizes.includes(x) ? sizes.filter(y => y !== x) : BET_SIZES.filter(y => y === x || sizes.includes(y));
     if (next.length) { local.set('flopSizes', { ...local.get('flopSizes', {}), [pot.level]: next }); sizeButtons(pot); }

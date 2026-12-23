@@ -7,7 +7,7 @@ import { CLASS_SIZE, COMBOS, classWeights, parseCard, parseCards, parseRange } f
 import { Solver, buildTree, makeHands, parseSizes } from '../src/engine/postflop.js';
 import { STACK, buildTable, decodeTable, flopSpot, rangesAt } from '../src/engine/table.js';
 import { estimate } from '../src/solver/coordinator.js';
-import { BET_SIZES, EXAMPLES, LATER, RAISES, SIZES, flopSizes, spotJob } from '../src/ui/setup.js';
+import { BET_SIZES, EXAMPLES, RAISES, SIZES, flopSizes, laterSizes, namesWith, picksOf, spotJob, textOf } from '../src/ui/setup.js';
 
 const table = decodeTable(buildTable(), new Uint8Array(gunzipSync(readFileSync(new URL('../data/table6.bin', import.meta.url)))));
 const walk = (n, ...labels) => labels.reduce((x, l) => x.children[x.actions.findIndex(q => q.label.startsWith(l))], n);
@@ -50,7 +50,7 @@ test('the turn and river can be solved again with more bet sizes', () => {
   first.iterate(30);
   const mean = (r, f) => { let w = 0, x = 0; for (const h of r.hands) if (Number.isFinite(h.ev)) { w += h.weight; x += f(h) * h.weight; } return x / w; };
   let line = [{ a: 0 }, { a: 0 }], from = first, stack = pot.stack, board = ['Kh', '7d', '2c'];
-  for (const [card, sizes] of [['5s', LATER.turn], ['9h', LATER.river]]) {                          // checked to the next card twice
+  for (const [card, sizes] of [['5s', laterSizes('turn')], ['9h', laterSizes('river')]]) {                          // checked to the next card twice
     const end = from.report(line), c = parseCard(card), weights = end.combos.map(w => w.map((x, i) => (COMBOS[i].includes(c) ? 0 : x))); assert.equal(end.type, 'chance');
     end.combos.forEach((w, p) => close(w.reduce((a, b) => a + b), end.ranges[p].reduce((a, b) => a + b), 1e-6, 'combos and hand classes agree'));
     board = [...board, card]; const s = solverFor({ board, pot: end.pot, stack, weights, ...sizes }); s.iterate(150); assert.ok(s.exploitability() < 1, `${card}: ${s.exploitability()}%`);
@@ -89,12 +89,35 @@ test('an all-in before the river reports how much of the pot each player wins', 
   assert.equal(fold.type, 'fold'); assert.equal(fold.share, undefined);
 });
 
-test('bet sizes can be typed for every street, or for each one', () => {
+test('bet sizes can be one list for every street, or a list for each one', () => {
   assert.deepEqual(parseSizes('33, 75'), [33, 75]); assert.deepEqual(parseSizes(''), []);
   assert.deepEqual(parseSizes('33 / 75 / 75, 150'), [[33], [75], [75, 150]]); assert.deepEqual(parseSizes('60 / / '), [[60], [], []]);
   assert.throws(() => parseSizes('33 / 75'), /three lists/);
   const raises = (board, rs) => { const { cfg, weights } = spotJob({ board, pot: 10, stack: 90, oop: 'AA', ip: 'QQ', ob: '33', ib: '33', rs, mr: 1 }), s = new Solver(buildTree(cfg), makeHands(cfg.board, weights)); return s.report([{ a: 1 }]).actions.some(a => a.kind === 'raise'); };
   assert.ok(raises(['Kh', '7d', '2c', '5s'], '/60/')); assert.ok(!raises(['Kh', '7d', '2c', '5s', '9h'], '/60/')); assert.ok(raises(['Kh', '7d', '2c', '5s', '9h'], '60'));
+});
+
+test('the buttons of your own spot give the solver the right sizes', () => {
+  const lists = t => [t.ob, t.ib, t.rs].map(parseSizes), all = { ob: [33, 125], ib: BET_SIZES, raises: true, ai: false }, some = { ob: [], ib: [50], raises: false, ai: true };
+  assert.deepEqual(lists(textOf(all, 0)), [[[33, 125], [75], [75]], [BET_SIZES, [75], [75]], [[60], [], []]]);
+  assert.deepEqual(lists(textOf(all, 1)), [[[], [33, 125], [75]], [[], BET_SIZES, [75]], [[], [60], [60]]]);
+  assert.deepEqual(lists(textOf(all, 2)), [[[], [], [33, 125]], [[], [], BET_SIZES], [[], [], [60]]]);
+  for (const street of [0, 1, 2]) for (const picks of [all, some]) assert.deepEqual(picksOf(textOf(picks, street), street), picks);
+  for (const x of EXAMPLES) {
+    const street = x.board.length - 3, p = picksOf(x, street), { cfg, weights } = spotJob({ ...x, ...textOf(p, street) });
+    assert.ok(p.ob.length > 0 && [...p.ob, ...p.ib].every(s => BET_SIZES.includes(s)), x.name);
+    assert.ok(estimate(cfg, weights).bytes < 2e9, x.name);
+  }
+  assert.deepEqual(picksOf({ ob: '10 / 50 / 75', ib: '33 / 75', rs: '50', mr: 2 }, 1), { ob: [50], ib: [], raises: true, ai: false }, 'an older saved spot');
+  assert.deepEqual(laterSizes('river', textOf({ ...some, ob: [100], ib: [] }, 0)), { ob: BET_SIZES.join(', '), ib: '', rs: '', mr: 0, ai: true }, 'someone who may not bet or raise can not do it later either');
+});
+
+test('choosing an opening chart also changes the name of the player', () => {
+  assert.deepEqual(namesWith(['BB', 'BTN'], 1, 'CO'), ['BB', 'CO']); assert.deepEqual(namesWith(['BB', 'BTN'], 0, 'CO'), ['CO', 'BTN']);
+  assert.deepEqual(namesWith(['BB', 'BTN'], 0, 'SB'), ['SB', 'BTN']); assert.deepEqual(namesWith(null, 1, 'UTG'), [null, 'UTG']);
+  assert.deepEqual(namesWith(['CO', 'BTN'], 1, 'UTG'), [null, 'UTG'], 'UTG acts before the cutoff, so that name has to go'); assert.deepEqual(namesWith(['CO', 'BTN'], 1, 'CO'), [null, 'CO']);
+  assert.deepEqual(namesWith(['BB', 'CO'], 0, 'BTN'), [null, 'CO'], 'the button never acts first'); assert.deepEqual(namesWith(['BB', 'CO'], 1, 'SB'), ['BB', null]);
+  assert.deepEqual(namesWith(['UTG+1', 'BTN'], 1, 'CO'), ['UTG+1', 'CO'], 'seats of bigger tables are left alone');
 });
 
 test('the examples on the page can be solved', () => {

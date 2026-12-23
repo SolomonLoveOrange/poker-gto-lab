@@ -2,6 +2,22 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.7.0] - 2026-12-23
+
+### Changed
+- **Your own spot has buttons for the bet sizes** instead of boxes to type in. Each player gets 33, 50, 75, 100 and 125% of the pot, and raises and all-in can be turned on or off.
+- When you deal the turn or river in your own spot, that street is solved again with all five sizes, as in hands from the table. A player who may not bet or raise at the start can't do it later either.
+- If your own spot needs more memory than your limit, a button raises the limit.
+- Saved spots still open, with the sizes they had for the street they start on. Raises in them are now 60% of the pot, once per street.
+
+### Removed
+- Typing other bet and raise sizes, a list of sizes for each street, and more than one raise in a row.
+
+### Fixed
+- In your own spot, choosing another opening chart now also changes the player's name. It kept the name of the example or hand the spot started from, such as BB and BTN.
+
+Two new tests (49 in total).
+
 ## [3.6.0] - 2026-12-23
 
 ### Added

@@ -42,6 +42,8 @@ The two parts are solved separately, so they are not one equilibrium: before the
 - **On the turn** all five sizes are there. Only one turn card has to be solved, so this needs at most about 0.3 GB. The river inside this solve has one size, 75%.
 - **On the river** all five sizes are there too.
 
+A spot you set up yourself works the same way. You choose the sizes of both players for the street it starts on, and whether they can raise or go all-in at any time. Later streets are solved again with all five sizes when you deal them.
+
 A bet of more than two thirds of the stack becomes all-in, so with short stacks some sizes fall together.
 
 **Is it right to solve a street again?** The new solve starts from the hands both players would have if they played the last solve exactly, with the same pot and stacks. With the same sizes it must therefore give about the same value, and it does. In a 4-bet pot on K♥7♦2♣ 5♠, after two checks, the big blind's EV is 8.0 bb in the flop solve and 8.9 bb when the turn is solved again with the same size, a difference of 1.7% of the pot. The flop solve is less exact on any one turn card, because its accuracy is measured over all of them. With all five sizes the EV is 8.4 bb. What it can't do is change the past: the flop strategy was worked out for one size on the turn, so a player might play the flop slightly differently when knowing about the other sizes.
