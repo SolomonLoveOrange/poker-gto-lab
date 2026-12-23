@@ -195,18 +195,34 @@ details.more .in{display:grid;gap:10px;margin-top:10px}
       <label>BB 3-bets to<input id="pfTB" type="number" min="2" step="0.5"></label>
       <label>4-bet to<input id="pfFB" type="number" min="3" step="0.5"></label>
       <label>Antes in pot<select id="pfAnte"><option value="0">None</option><option value="0.5">0.5 bb</option><option value="1">1 bb</option></select></label>
-      <label>Position edge<select id="pfEdge"><option value="0.25">Small</option><option value="0.4" selected>Medium</option><option value="0.55">Large</option></select></label>
+      <label>Position edge<select id="pfEdge"><option value="0.25">Small</option><option value="0.4" selected>Medium</option><option value="0.55">Large</option><option value="measured">Measured</option></select></label>
     </div>
     <div class="row" style="margin-top:14px;gap:14px"><button type="button" class="rchip" id="pfRange" style="min-width:300px"></button>
       <button type="button" class="primary" id="pfGo">Solve</button><span class="mute small" id="pfStatus"></span><span class="err" id="pfErr"></span></div>
-    <p class="mute small" style="margin:12px 0 0">A simplified model: all-ins use exact equity, but after the flop each player's share of the pot is estimated from equity plus a bonus for position. Only big-blind defense is modelled, because then nobody else is left to act.</p>
+    <p class="mute small" style="margin:12px 0 0">A simplified model: all-ins use exact equity, but after the flop each player's share of the pot is estimated from equity plus a bonus for position. Small, Medium and Large are fixed bonuses. Measured uses real flop solves for this exact setup. Only big-blind defense is modelled, because then nobody else is left to act.</p>
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <div class="row between"><h2>Calibrate</h2><span class="mute small" id="pcSaved"></span></div>
+    <p class="mute small" style="margin:8px 0 12px">Solves a fixed set of flops for the setup above, measures how much of the pot every hand really wins, and solves preflop again with those results.</p>
+    <div class="pre-ctl">
+      <label style="grid-column:span 2">Run length<select id="pcRun"><option value="quick">Quick</option><option value="accurate">Accurate</option><option value="custom">Custom</option></select></label>
+      <label>Flops<select id="pcFlops"></select></label>
+      <label>Rounds<select id="pcRounds"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      <label>Accuracy<select id="pcAcc"><option value="2">2% · rough</option><option value="1" selected>1%</option><option value="0.5">0.5% · slow</option></select></label>
+    </div>
+    <div class="row" style="margin-top:14px;gap:14px"><button type="button" class="primary" id="pcGo">Calibrate</button><button type="button" class="ghost" id="pcStop" hidden>Stop</button><span class="mute small" id="pcEst"></span></div>
+    <div class="prog" style="margin-top:12px"><span id="pcProg"></span></div>
+    <p class="mute small" id="pcStatus" role="status" style="margin:8px 0 0"></p>
+    <p class="err" id="pcErr" role="alert"></p>
+    <p class="mute small" style="margin:8px 0 0"><b>Bet sizes:</b> <span id="pcBets"></span>. The result depends on them. <span id="pcUse"></span></p>
+    <div id="pcResult"></div>
   </div>
   <div class="pre">
     <div class="panel">
       <div class="crumb" id="pfCrumb"></div>
       <div class="acts" id="pfActs"></div>
       <div class="stackbar" id="pfBar"></div>
-      <div class="gridhead"><span class="mute small" id="pfWho"></span><div class="seg" role="group" aria-label="Grid view"><button type="button" data-view="strategy" aria-pressed="true">Strategy</button><button type="button" data-view="ev" aria-pressed="false">EV</button></div></div>
+      <div class="gridhead"><span class="mute small" id="pfWho"></span><div class="row"><div class="seg" role="group" aria-label="Before or after calibration" id="pfWhich" hidden><button type="button" data-which="before" aria-pressed="false">Before</button><button type="button" data-which="after" aria-pressed="true">After</button></div><div class="seg" role="group" aria-label="Grid view"><button type="button" data-view="strategy" aria-pressed="true">Strategy</button><button type="button" data-view="ev" aria-pressed="false">EV</button></div></div></div>
       <div id="pfGrid"></div><div class="legend" id="pfLegend"></div>
     </div>
     <div class="panel" id="pfDetail"><p class="mute">Press Solve to see the strategy.</p></div>

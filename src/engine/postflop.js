@@ -10,6 +10,8 @@ export const boardKey = b => [...b].sort((x, y) => x - y).reduce((k, c) => k * 5
 
 // ---------------- tree builder ----------------
 // cfg: { board:[card ints], pot, stack, oopBets, ipBets, raises (% pot), maxRaises, addAllIn, allInAt }
+// oopBets / ipBets: one list for every street ([33, 75]), or one list per street ([[33], [75], [75]] = flop, turn, river)
+const betsOn = (list, street) => (Array.isArray(list[0]) ? list[street] || [] : list);
 export function makeBuilder(cfg, { split = false } = {}) {
   const P0 = cfg.pot, S = cfg.stack, thr = cfg.allInAt ?? 0.67;
   const firstStreet = cfg.board.length - 3;
@@ -27,7 +29,7 @@ export function makeBuilder(cfg, { split = false } = {}) {
     if (facing === 0) {
       add('Check', 'check', 0, me === 1 || hist.endsWith('X') ? endRound(board, c, street) : node(op, c, bets, hist + 'X', board, street));
       const seen = new Set();
-      for (const pct of me === 0 ? cfg.oopBets : cfg.ipBets) {
+      for (const pct of betsOn(me === 0 ? cfg.oopBets : cfg.ipBets, street)) {
         let amt = Math.round(pot * pct) / 100;
         if (amt <= 0) continue;
         const allin = amt >= (S - c[me]) * thr;
@@ -108,7 +110,7 @@ export function treeBytes(node, n0, n1) {
 }
 
 // ---------------- solver ----------------
-const POOL = 1 << 24;   // floats per storage block (64 MB)
+const POOL = 1 << 22;   // floats per storage block (16 MB, so many threads don't each waste a big half-empty block)
 export class Solver {
   constructor(tree, hands) {
     this.tree = tree; this.H = hands; this.t = 0;
@@ -280,6 +282,20 @@ export class Solver {
   }
   exploitability() {
     return this.explFrom([0, 1].map(T => Float64Array.from(this.walk(this.tree.root, T, this.H[1 - T].w, null, 0, 'br').subarray(0, this.H[T].n))));
+  }
+  // ----- results at the start of the spot, for both players -----
+  // One entry per hand of player T: weight in range, mass (opponent weight it can face), equity,
+  // ev (average strategies) and best (a perfect counter-strategy), in chips per hand. Hands that
+  // can't face any opponent hand have mass 0 and NaN results.
+  rootTotals(T, evVals, brVals) {
+    const me = this.H[T], n = me.n, P0 = this.tree.pot, opp = this.H[1 - T].w;
+    const mass = this.terminal({ type: 'fold', loser: 1 - T, contrib: [0, 0] }, T, opp, new Float64Array(n)).map(x => x / P0);
+    const per = v => Float64Array.from(mass, (m, h) => (m > 1e-12 ? v[h] / m : NaN));
+    return { combo: me.idx, cls: me.cls, weight: me.w, mass, ev: per(evVals), best: per(brVals), equity: this.equity(this.tree.board, T, opp) };
+  }
+  rootValues() {
+    const run = (T, mode) => Float64Array.from(this.walk(this.tree.root, T, this.H[1 - T].w, null, 0, mode).subarray(0, this.H[T].n));
+    return [0, 1].map(T => this.rootTotals(T, run(T, 'ev'), run(T, 'br')));
   }
   // ----- reports -----
   // Follow path steps ({a} action / {c} card) from node n; reach vectors are changed in place.

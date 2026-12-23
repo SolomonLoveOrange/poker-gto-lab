@@ -1,7 +1,9 @@
 // Preflop model: an open-raise vs one defender, solved with Discounted CFR over the 169 hand classes.
-// All-ins use exact all-in equity. When the hand goes to a flop, postflop play is NOT solved: each
-// player's share of the pot is estimated from their equity, with a bonus for being in position
-// (share = e + edge * e * (1 - e) for the player in position). Folded players' blinds are dead money.
+// All-ins use exact all-in equity. When the hand goes to a flop, postflop play is NOT solved here: each
+// player's share of the pot comes from their equity plus either
+//   - a fixed bonus for being in position: share = e + edge * e * (1 - e), or
+//   - bonuses measured from real flop solves (engine/calibrate.js): share = e + x - y.
+// Both players' shares always add up to 1. Folded players' blinds are dead money.
 import { tables } from './pushfold.js';
 import { CLASS_SIZE } from './poker.js';
 
@@ -9,7 +11,8 @@ export const ORDER = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];          // preflop
 const POST = { SB: 0, BB: 1, UTG: 2, HJ: 3, CO: 4, BTN: 5 };          // postflop order: higher acts later
 const BLIND = { SB: 0.5, BB: 1 };
 
-// spot: { opener, defender, stack, open, threeBet, fourBet, antes, edge, openRange (169 weights) }
+// spot: { opener, defender, stack, open, threeBet, fourBet, antes, edge, openRange (169 weights), measured? }
+// measured: { srp?: { x, y }, '3bet'?: { x, y } } with one bonus per hand class. Pots without one use the edge.
 export function buildPreflop(spot) {
   const S = spot.stack, A = 0, B = 1;
   const posts = [BLIND[spot.opener] || 0, BLIND[spot.defender] || 0];
@@ -17,13 +20,14 @@ export function buildPreflop(spot) {
   const ip = POST[spot.opener] > POST[spot.defender] ? A : B;
   const nodes = [];
   const f = x => (Math.round(x * 10) / 10).toString();
+  const POTS = { 1: 'srp', 2: '3bet', 3: '4bet' };                    // which pot a call at each level makes
   function node(player, c, level) {
     const n = { type: 'player', player, contrib: c.slice(), actions: [], children: [], id: nodes.length };
     nodes.push(n);
     const me = player, op = 1 - me, add = (label, kind, child) => { n.actions.push({ label, kind }); n.children.push(child); };
     add('Fold', 'fold', { type: 'fold', loser: me, contrib: c.slice() });
     const callC = c.slice(); callC[me] = c[op];
-    add(`Call ${f(c[op] - c[me])}`, 'call', { type: c[op] >= S ? 'allin' : 'flop', contrib: callC });
+    add(`Call ${f(c[op] - c[me])}`, 'call', c[op] >= S ? { type: 'allin', contrib: callC } : { type: 'flop', pot: POTS[level], contrib: callC });
     if (c[op] < S) {
       const to = level === 1 ? spot.threeBet : level === 2 ? spot.fourBet : S;
       const sizes = [];
@@ -37,6 +41,11 @@ export function buildPreflop(spot) {
   const root = node(B, c0, 1);
   return { root, nodes, dead, ip, stack: S };
 }
+
+// In-position player's share of the pot for one matchup: equity e, their hand's bonus x, the opponent's bonus y.
+// It counts later bets too, so it can be below 0 or above 1, but never by more than the stacks allow
+// (deep = stack behind / pot). The other player gets 1 - share.
+export const measuredShare = (e, x, y, deep) => Math.max(-deep, Math.min(1 + deep, e + x - y));
 
 export class PreflopSolver {
   constructor(spot) {
@@ -52,11 +61,34 @@ export class PreflopSolver {
       flop[1 - ip][i * 169 + j] = n * (1 - ipShare(eOpp));
       allin[i * 169 + j] = n * e;
     }
-    this.M = { flop, allin, PAIRS };
+    const measured = {};
+    for (const n of this.flops()) {
+      const m = spot.measured?.[n.pot]; if (!m) continue;
+      const deep = (this.g.stack - n.contrib[0]) / this.pot(n.contrib), M = measured[n.pot] = [new Float64Array(169 * 169), new Float64Array(169 * 169)];
+      for (let i = 0; i < 169; i++) for (let j = 0; j < 169; j++) {
+        const s = measuredShare(EQ[i * 169 + j], m.x[i], m.y[j], deep), k = PAIRS[i * 169 + j];
+        M[ip][i * 169 + j] = k * s; M[1 - ip][j * 169 + i] = k * (1 - s);
+      }
+    }
+    this.M = { flop, allin, measured, PAIRS };
     this.reach0 = [Float64Array.from(spot.openRange), new Float64Array(169).fill(1)];
     for (const n of this.g.nodes) { n.regret = new Float64Array(n.actions.length * 169); n.ssum = new Float64Array(n.actions.length * 169); }
   }
   pot(c) { return c[0] + c[1] + this.g.dead; }
+  // terminals where both players see a flop
+  flops() { return this.g.nodes.flatMap(n => n.children.filter(c => c.type === 'flop')); }
+  // Each pot that reaches a flop: its size, the stack behind and both ranges [opener, defender] there (average strategies)
+  flopSpots() {
+    const out = [];
+    const walk = (n, reach) => {
+      if (n.type === 'flop') out.push({ kind: n.pot, pot: this.pot(n.contrib), behind: this.g.stack - n.contrib[0], ranges: reach, ip: this.g.ip });
+      if (n.type !== 'player') return;
+      const s = this.strat(n, true);
+      n.children.forEach((c, a) => walk(c, reach.map((r, p) => (p === n.player ? r.map((w, h) => w * s[a * 169 + h]) : r))));
+    };
+    walk(this.g.root, this.reach0);
+    return out;
+  }
   strat(n, avg) {
     const nA = n.actions.length, out = new Float64Array(nA * 169), src = avg ? n.ssum : n.regret;
     for (let h = 0; h < 169; h++) {
@@ -67,7 +99,7 @@ export class PreflopSolver {
   }
   terminal(n, T, opp) {
     const out = new Float64Array(169), { PAIRS } = this.M, pot = this.pot(n.contrib), inv = n.contrib[T];
-    const Msh = n.type === 'flop' ? this.M.flop[T] : n.type === 'allin' ? this.M.allin : null;
+    const Msh = n.type === 'flop' ? (this.M.measured[n.pot] || this.M.flop)[T] : n.type === 'allin' ? this.M.allin : null;
     for (let i = 0; i < 169; i++) {
       let mass = 0, share = 0;
       for (let j = 0; j < 169; j++) { const r = opp[j]; if (!r) continue; mass += r * PAIRS[i * 169 + j]; if (Msh) share += r * Msh[i * 169 + j]; }

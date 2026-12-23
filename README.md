@@ -27,7 +27,7 @@ practise against the solver and review your own hands. Free, private, nothing to
 |---|---|
 | 🎯 **Postflop solver** | Solves any flop, turn or river spot with Discounted CFR. Pick bet sizes, see every hand's strategy, EV and equity, and click through the whole game tree, dealing turn and river cards as you go. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
-| 🃏 **Preflop** | Big-blind defence against any opener, including 3-bets, 4-bets and all-ins, from a simplified preflop model. |
+| 🃏 **Preflop** | Big-blind defence against any opener, including 3-bets, 4-bets and all-ins, from a simplified preflop model. **Calibrate** replaces its fixed position bonus with results measured from real flop solves. |
 | ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
 | 🎮 **Practice** | Play turn and river spots against the solver and see how much EV each decision cost. |
@@ -75,7 +75,7 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 - **Threads:** the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
 - **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
 - **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville).
-- **Preflop:** a model where all-ins use exact equity and pots that reach the flop are shared by equity plus a position bonus.
+- **Preflop:** a model where all-ins use exact equity and pots that reach the flop are shared by equity plus a position bonus. The bonus is either fixed, or measured per hand by solving a fixed sample of flops.
 
 👉 The full write-up, with diagrams, is in **[docs/how-it-works.md](docs/how-it-works.md)**.
 
@@ -88,6 +88,8 @@ The built-in examples, measured on a single thread. Wider ranges and more bet si
 | River (two or three sizes each, one raise) | about 1 MB | under 1 second |
 | Turn (one or two sizes each, one raise) | about 15 MB | about 15 seconds |
 | Flop (one size each, no raises) | 0.3–0.6 GB | 1.5–2 minutes |
+
+**Calibrating the preflop page** solves many flops of about 1.2 GB each. On an 8-core Ryzen 7 9700X with 15 threads, one takes about 30 seconds: roughly 25 minutes for Quick (12 flops, 2 rounds) and 75 minutes for Accurate (24 flops, 3 rounds). The page estimates the time for your computer, and you can stop and go on later.
 
 ## Project structure
 
@@ -102,6 +104,8 @@ poker-gto-lab/
 │   │   ├── poker.js        #   cards, hand evaluation, ranges
 │   │   ├── postflop.js     #   game tree + Discounted CFR solver
 │   │   ├── preflop.js      #   preflop model
+│   │   ├── calibrate.js    #   measures the preflop model's position bonus from flop solves
+│   │   ├── flop-sample.js  #   the fixed flops used for that
 │   │   ├── pushfold.js     #   push/fold equilibrium (CFR+)
 │   │   ├── icm.js          #   Independent Chip Model
 │   │   └── hand-history.js #   PokerStars / GGPoker parser and stats
@@ -119,12 +123,14 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 26 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 50 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
 - the multi-threaded solver matches the single-threaded one exactly;
 - the memory estimate matches the real tree;
+- in the preflop model both players' shares add up to 1, their EVs add up to the pot, and a fixed edge gives the same answer as before calibration existed;
+- a calibration that was stopped and resumed gives the same result as one that wasn't;
 - 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call);
 - winner-take-all ICM equals chip EV;
 - chips are conserved in every parsed hand history.
@@ -133,7 +139,8 @@ Tests run automatically on every push with GitHub Actions.
 
 ## Roadmap
 
-- [ ] Calibrate the preflop position edge from real flop solves
+- [x] Calibrate the preflop position edge from real flop solves
+- [ ] Measure 4-bet pots too, and allow raises in calibration flops
 - [ ] Send preflop ranges straight to the postflop solver
 - [ ] More preflop spots (3-bet pots from every position)
 - [ ] Export solved spots and share them by link

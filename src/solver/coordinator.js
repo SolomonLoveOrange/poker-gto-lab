@@ -2,6 +2,7 @@
 // is split between helpers by card (helper k holds cards k, k+K, k+2K ...). Each CFR pass walks
 // the first street and, at each chance node, asks every helper for its share of the values.
 import { makeBuilder, makeHands, Solver, treeBytes } from '../engine/postflop.js';
+import { cardStr } from '../engine/poker.js';
 
 // ---------- helper side (runs in a helper worker, or in-process) ----------
 export class HelperCore {
@@ -46,6 +47,7 @@ export class Coordinator extends Solver {
   async start() {
     if (!this.tree.stubs.length) return;
     const K = this.helpers.length;
+    if (!K) throw new Error('No solver threads to run this spot.');
     await Promise.all(this.helpers.map((h, k) => h.call({ cmd: 'init', cfg: this.cfg, weights: this.weights, k, K })));
   }
   async evalStub(n, T, mode, oppReach, myReach) {
@@ -93,6 +95,13 @@ export class Coordinator extends Solver {
     for (let T = 0; T < 2; T++) v.push(Float64Array.from((await this.awalk(this.tree.root, T, this.H[1 - T].w, null, 0, 'br')).subarray(0, this.H[T].n)));
     return this.explFrom(v);
   }
+  // Both players' results at the start of the spot (see Solver.rootTotals). One walk at a time: they share buffers.
+  async rootValuesAsync() {
+    const run = async (T, mode) => Float64Array.from((await this.awalk(this.tree.root, T, this.H[1 - T].w, null, 0, mode)).subarray(0, this.H[T].n));
+    const out = [];
+    for (let T = 0; T < 2; T++) { const ev = await run(T, 'ev'); out.push(this.rootTotals(T, ev, await run(T, 'br'))); }
+    return out;
+  }
   async reportAsync(path) {
     const f = this.follow(this.tree.root, path, [Float64Array.from(this.H[0].w), Float64Array.from(this.H[1].w)]);
     const m = f.node;
@@ -108,6 +117,17 @@ export class Coordinator extends Solver {
     }
     return this.describe(m, f.reach, actEV);
   }
+}
+
+// Exact equity of every hand on a board, for both players
+export function boardEquity(board, weights) {
+  const H = makeHands(board, weights), s = new Solver({ root: null, pot: 1, stack: 0, board }, H);
+  return [0, 1].map(p => { const eq = s.equity(board, p, H[1 - p].w); return Array.from({ length: H[p].n }, (_, h) => ({ combo: cardStr(H[p].c1[h]) + cardStr(H[p].c2[h]), cls: H[p].cls[h], w: H[p].w[h], eq: eq[h] })); });
+}
+
+// Solve settings as sent by a page. Without threads the tree would have no helpers and every value would be 0.
+export function checkSettings(s) {
+  if (!(s.threads >= 1 && s.memLimit > 0 && s.target > 0 && s.maxSeconds > 0 && s.maxIters >= 1)) throw new Error('Solver settings are missing or invalid.');
 }
 
 // Memory estimate without building the whole tree: one subtree per first-street chance node, times its cards

@@ -23,8 +23,11 @@ const DEFAULT_SET = { target: 0.5, maxSeconds: 120, memLimit: 2000, threads: COR
 const client = new SolverClient();
 
 let S = null, settings = { ...DEFAULT_SET, ...local.get('solverSettings', {}) };
-let path = [], crumbs = [], view = 'strategy', pinned = null, hoverCls = null, running = false, rep = null, solved = null, estTimer = null;
+let path = [], crumbs = [], view = 'strategy', pinned = null, hoverCls = null, running = false, rep = null, solved = null, estTimer = null, held = 0;
 
+// For other pages that solve: the memory limit (MB) and threads chosen here, and what this page is using
+export const solverSettings = () => ({ memLimit: settings.memLimit, threads: Math.max(1, Math.min(settings.threads || 1, CORES)) });
+export const solverUse = () => ({ busy: running, bytes: held });
 export const solverInputs = () => (S ? { ...S, ...formValues() } : null);
 
 export function initSolver(restore) {
@@ -153,7 +156,7 @@ export async function solve() {
   let start = null;
   try {
     const done = await client.solve(spot.cfg, spot.weights, { ...settings, maxIters: 5000 }, p => {
-      if (p.phase === 'build') { status.textContent = `Building the tree (${(p.bytes / 1e6).toFixed(0)} MB, ${p.threads} thread${p.threads > 1 ? 's' : ''})…`; return; }
+      if (p.phase === 'build') { held = p.bytes; status.textContent = `Building the tree (${(p.bytes / 1e6).toFixed(0)} MB, ${p.threads} thread${p.threads > 1 ? 's' : ''})…`; return; }
       if (Number.isFinite(p.expl)) {
         start ??= Math.max(p.expl, settings.target * 2);
         const k = Math.min(1, Math.max(0, Math.log(start / p.expl) / Math.log(start / settings.target)));
@@ -167,7 +170,7 @@ export async function solve() {
     solved = { expl: done.expl, pot: spot.cfg.pot };
     path = []; crumbs = []; pinned = null;
     await show();
-  } catch (e) { err.textContent = e.message; status.textContent = ''; }
+  } catch (e) { held = 0; err.textContent = e.message; status.textContent = ''; } // a failed solve gives its memory back
   finally { running = false; $('#svGo').disabled = false; $('#svStop').hidden = true; }
 }
 const fmtTime = s => (s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
