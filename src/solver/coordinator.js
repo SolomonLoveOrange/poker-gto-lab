@@ -119,10 +119,13 @@ export class Coordinator extends Solver {
   }
 }
 
-// Exact equity of every hand on a board, for both players
+// Exact equity of every hand on a board, for both players. share: how often the hand is dealt together with a hand of the other player
 export function boardEquity(board, weights) {
   const H = makeHands(board, weights), s = new Solver({ root: null, pot: 1, stack: 0, board }, H);
-  return [0, 1].map(p => { const eq = s.equity(board, p, H[1 - p].w); return Array.from({ length: H[p].n }, (_, h) => ({ combo: cardStr(H[p].c1[h]) + cardStr(H[p].c2[h]), cls: H[p].cls[h], w: H[p].w[h], eq: eq[h] })); });
+  return [0, 1].map(p => {
+    const me = H[p], op = H[1 - p], eq = s.equity(board, p, op.w), used = Array.from(op.withCard, l => l.reduce((t, o) => t + op.w[o], 0)), all = op.w.reduce((t, x) => t + x, 0), same = new Map(Array.from(op.idx, (c, o) => [c, op.w[o]]));
+    return Array.from({ length: me.n }, (_, h) => ({ combo: cardStr(me.c1[h]) + cardStr(me.c2[h]), cls: me.cls[h], eq: eq[h], share: Number.isFinite(eq[h]) ? me.w[h] * (all - used[me.c1[h]] - used[me.c2[h]] + (same.get(me.idx[h]) || 0)) : 0 }));
+  });
 }
 
 // Solve settings as sent by a page. Without threads the tree would have no helpers and every value would be 0.

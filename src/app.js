@@ -8,7 +8,7 @@ import { initPushFold, pushfoldState } from './ui/pushfold.js';
 import { initTrainer, trainerScore } from './ui/trainer.js';
 import { initCharts } from './ui/charts.js';
 import { initAnalyzer } from './ui/analyzer.js';
-import { initEquity } from './ui/equity.js';
+import { initEquity, openEquity } from './ui/equity.js';
 import { initPractice } from './ui/practice.js';
 import { RFI_POSITIONS, chartText, chartWeights, syncCharts } from './open-charts.js';
 
@@ -20,6 +20,7 @@ function route() {
   for (const id of VIEWS) $('#v-' + id).hidden = id !== v;
   $$('.nav a').forEach(a => { if (a.getAttribute('href') === '#' + v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (v === 'home') renderHome();
+  if (v === 'equity') openEquity();
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
@@ -68,6 +69,7 @@ function boot(data = {}) {
     initPushFold(data.pf);
     initTrainer();
     if (!$('#v-home').hidden) renderHome();
+    if (!$('#v-equity').hidden) openEquity();
   }).catch(() => { $('#pfPush').textContent = 'Could not load the preflop equity table.'; });
   syncCharts();
 }

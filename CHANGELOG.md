@@ -2,6 +2,25 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.12.0] - 2026-12-23
+
+### Added
+- **Pick a hand by clicking two cards** on the Equity page. Each player has either one hand or a range.
+- With ICM, a line above the push/fold charts says what a white box means: different from chip EV.
+
+### Changed
+- **The Equity page works out every change at once.** There is no Calculate button any more, and no old numbers next to new cards.
+- The grid says whose hands it shows and what they play against. It only shows ranges: for one hand, the big number is the answer.
+- If both players would need the same card, the page says so.
+
+### Fixed
+- **An exact hand typed in the range editor lost its suits.** A♥Q♥ became any AQ suited, on the Equity page and in your own spot on the Solver page. On K♥7♥2♣ against a pair of twos, that showed 8.2% instead of 25.6%.
+- **The two totals on the Equity page were off when both players had a range**, and did not add up to 100%. The error was under one point with wide ranges, but up to 20 points with very small ones. Hands played part of the time also counted too much before the flop.
+- A win rate that rounds to 0% was shown as an empty box.
+- About one in twenty "ICM shove" questions in the Trainer stopped with an error.
+
+Four new tests (65 in total).
+
 ## [3.11.0] - 2026-12-23
 
 ### Added

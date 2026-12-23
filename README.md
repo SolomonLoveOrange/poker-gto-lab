@@ -29,7 +29,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Save spots to open them again. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
 | ♠️ **Push/fold + ICM** | Which hands go all-in from each seat with a short stack, and which hands call, in chip EV or with ICM for bubbles, final tables and Sit & Gos. |
-| 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
+| 📊 **Equity calculator** | How often a hand or range wins against another, preflop or on any board. Click the cards and the numbers follow. Results on a board are exact. |
 | 🎮 **Practice** | Play hands from the flop, turn or river against the solver. After each decision you see what it cost and why, in plain words. |
 | 🧠 **Trainer** | Quick drills for opens, shoves, calls and ICM spots, with a streak counter and a list of your mistakes. |
 | 📝 **Hand review** | Import PokerStars or GGPoker hand histories, find leaks, replay hands and send any street to the solver. |
@@ -47,7 +47,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
     <td><img src="docs/images/replayer.png" alt="Hand review with the hand replayer"><br><sub><b>Hand review</b>: replay a hand, then solve any street</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/equity.png" alt="Equity calculator: AhKh against a button range on K72"><br><sub><b>Equity</b>: a hand against a range, exact on any board</sub></td>
+    <td><img src="docs/images/equity.png" alt="Equity calculator: ace-king of hearts against a button range on K72, with the win rate of every hand in the range"><br><sub><b>Equity</b>: a hand against a range, exact on any board</sub></td>
     <td><img src="docs/images/trainer.png" alt="Trainer: an ICM shove drill on the bubble"><br><sub><b>Trainer</b>: ICM shove drills on the bubble</sub></td>
   </tr>
 </table>
@@ -117,6 +117,7 @@ poker-gto-lab/
 │   │   ├── pushfold.js     #   push/fold, small blind against big blind (CFR+)
 │   │   ├── shove.js        #   push/fold from the other seats
 │   │   ├── icm.js          #   Independent Chip Model
+│   │   ├── equity.js       #   how often hands and ranges win
 │   │   └── hand-history.js #   PokerStars / GGPoker parser and stats
 │   ├── solver/             # multi-threaded solving with Web Workers
 │   └── ui/                 # one module per page (solver.js and setup.js share the Solver page)
@@ -132,7 +133,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 61 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 65 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -142,6 +143,7 @@ Runs 61 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - one hand can be played from the first decision to a showdown, with the right pot, stacks and ranges at every step;
 - all 713 two-player pots carry the right numbers to the flop, and the usual ones fit in memory;
 - solving the turn or river again gives both players the same hands and nearly the same value as before;
+- the equity of a range against a range matches a full count of every hand and card;
 - the explanations in Practice name an action that really is best, with the right numbers;
 - the page loads nothing from other servers, and its code only uses elements that exist;
 - 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call), and the other seats agree with a slower solver without their limits;

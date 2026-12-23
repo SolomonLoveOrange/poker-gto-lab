@@ -153,6 +153,7 @@ With a short stack, a normal raise already costs a big part of it, so the choice
 
 - It is solved with **CFR+** over the 169 hand classes, using the precomputed class-vs-class all-in equity table and exact card-removal counts for every pair of classes.
 - The solver is generic: it takes the four possible outcomes (SB folds, BB folds, SB wins, BB wins) as payoffs for each player. Plug in chips and you get chip EV. Plug in prize-pool shares and you get ICM.
+- A **white box** in an ICM chart marks a hand that chip EV would play differently.
 - **ICM** uses the Malmuth–Harville model. The chance of each finishing order comes from stack sizes, with results memoised over subsets of players so even a 9-handed final table is instant.
 
 At 10 bb with no antes, the solver gives the well-known equilibrium: the small blind shoves 58.3% of hands and the big blind calls 37.5%.
@@ -237,10 +238,14 @@ The page doesn't need any of this to run: the result is in [`tools/table-bonuses
 
 ## Equity calculator
 
-[`src/ui/equity.js`](../src/ui/equity.js)
+[`src/engine/equity.js`](../src/engine/equity.js) · [`src/ui/equity.js`](../src/ui/equity.js)
 
-- **Preflop** equity is looked up in the class-vs-class table, weighted by the combos in each range.
+Equity is how often a hand wins if nobody bets again. A tie counts as half a win.
+
+- **Preflop** equity is looked up in the class-vs-class table, so all suits of a hand get the same number.
 - **On a board**, equity is exact: the solver's showdown code enumerates every remaining turn and river card, with card removal.
+- **The number of a hand depends on what it plays against.** Each hand in one range is compared with the whole range of the other player, so the same hand can have a different number for each player.
+- **The total of a player** is the average over all hands. Each hand counts by its weight times the number of hands the other player can hold at the same time. For example, with AA and QQ against a range full of aces on an ace-high board, AA is dealt much less often than QQ. The tests compare the totals with a full count of every pair of hands and every card to come.
 
 ## Hand review
 

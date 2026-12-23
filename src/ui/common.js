@@ -1,5 +1,5 @@
 // Shared UI pieces: helpers, the 13x13 hand grid, playing cards, card picker, range editor.
-import { CLASS_NAMES, CLASS_SIZE, parseRange, classWeights, rangeToText, RANKS, SUITS } from '../engine/poker.js';
+import { CLASS_NAMES, CLASS_SIZE, CLASS_COMBOS, parseRange, classWeights, comboWeights, rangeToText, RANKS, SUITS } from '../engine/poker.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -43,7 +43,7 @@ export function drawGrid(el, cell, opts = {}) {
     const segs = (c.segs || []).filter(s => s[1] > 0.001);
     bar.style.background = segs.length ? `linear-gradient(to right, ${segs.map(([col, f]) => `${col} ${x * 100}% ${(x += f) * 100}%`).join(', ')})` : 'transparent';
     bar.style.height = Math.max(0, Math.min(1, c.fill ?? 1)) * 100 + '%';
-    if (!opts.mini) d.lastChild.textContent = c.note || '';
+    if (!opts.mini) d.lastChild.textContent = c.note ?? '';
     d.classList.toggle('dim', !!c.dim);
     d.classList.toggle('ring', !!c.ring);
   }
@@ -83,11 +83,12 @@ export function pickCard(anchor, used, onPick) {
 // ---- range editor dialog (paint the grid, use a preset, or type a range) ----
 let dlg, presetSource = () => [];
 export function setRangePresets(fn) { presetSource = fn; }
-// onApply(text, seat): seat is set when the range started from one of the presets
+// onApply(text, seat): seat is set when the range started from one of the presets. Exact hands like AhQh keep their suits.
 export function editRange(title, text, onApply) {
   dlg ??= buildDialog();
-  let cw, seat;
-  try { cw = classWeights(parseRange(text)); } catch { cw = new Float64Array(169); }
+  let hands, cw, seat;                                                    // the weights of the 1326 combos, and of the 169 squares
+  const use = w => { hands = w; cw = classWeights(w); };
+  try { use(parseRange(text)); } catch { use(new Float64Array(1326)); }
   $('#reTitle').textContent = title;
   const grid = $('#reGrid'), txt = $('#reText'), w = $('#reWeight'), wv = $('#reWeightVal');
   const presets = presetSource();
@@ -95,33 +96,34 @@ export function editRange(title, text, onApply) {
   const redraw = () => {
     drawGrid(grid, id => ({ segs: [['var(--accent)', 1]], fill: cw[id] }));
     const n = combosOf(cw);
-    $('#reCount').textContent = `${n.toFixed(0)} combos · ${(n / 13.26).toFixed(1)}%`;
+    $('#reCount').textContent = `${n.toFixed(0)} combo${n.toFixed(0) === '1' ? '' : 's'} · ${(n / 13.26).toFixed(1)}%`;
   };
-  const sync = () => { txt.value = rangeToText(cw); $('#reErr').textContent = ''; redraw(); };
+  const paint = (id, x) => { for (const i of CLASS_COMBOS[id]) hands[i] = x; cw[id] = x; };
+  const sync = () => { txt.value = rangeToText(hands); $('#reErr').textContent = ''; redraw(); };
   let painting = false, paintVal = 1;
   grid.onpointerdown = e => {
     const c = e.target.closest('.cell'); if (!c) return;
     e.preventDefault();
     const id = +c.dataset.id, target = w.value / 100;
     paintVal = Math.abs(cw[id] - target) < 1e-6 ? 0 : target;
-    painting = true; cw[id] = paintVal; sync();
+    painting = true; paint(id, paintVal); sync();
   };
   grid.onpointermove = e => {
     if (!painting) return;
     const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('#reGrid .cell');
-    if (t && cw[+t.dataset.id] !== paintVal) { cw[+t.dataset.id] = paintVal; sync(); }
+    if (t && cw[+t.dataset.id] !== paintVal) { paint(+t.dataset.id, paintVal); sync(); }
   };
   onpointerup = () => { painting = false; };
   txt.oninput = () => {
-    try { cw = classWeights(parseRange(txt.value)); $('#reErr').textContent = ''; redraw(); }
+    try { use(parseRange(txt.value)); $('#reErr').textContent = ''; redraw(); }
     catch (e) { $('#reErr').textContent = e.message; }
   };
   w.oninput = () => { wv.textContent = w.value + '%'; };
-  $('#rePreset').onchange = e => { const p = presets[+e.target.value]; if (p) { cw = classWeights(parseRange(p.text)); seat = p.seat; sync(); } e.target.value = ''; };
-  $('#reClear').onclick = () => { cw = new Float64Array(169); seat = undefined; sync(); };
-  $('#reAll').onclick = () => { cw = new Float64Array(169).fill(1); seat = undefined; sync(); };
-  $('#reTop').onclick = () => { cw = topRange(parseFloat($('#reTopPct').value) / 100); seat = undefined; sync(); };
-  $('#reApply').onclick = () => { dlg.close(); onApply(rangeToText(cw), seat); };
+  $('#rePreset').onchange = e => { const p = presets[+e.target.value]; if (p) { use(parseRange(p.text)); seat = p.seat; sync(); } e.target.value = ''; };
+  $('#reClear').onclick = () => { use(new Float64Array(1326)); seat = undefined; sync(); };
+  $('#reAll').onclick = () => { use(new Float64Array(1326).fill(1)); seat = undefined; sync(); };
+  $('#reTop').onclick = () => { use(comboWeights(topRange(parseFloat($('#reTopPct').value) / 100))); seat = undefined; sync(); };
+  $('#reApply').onclick = () => { dlg.close(); onApply(rangeToText(hands), seat); };
   $('#reCancel').onclick = () => dlg.close();
   txt.value = text; $('#reErr').textContent = ''; redraw();
   dlg.showModal();

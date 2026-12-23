@@ -26,7 +26,7 @@ export function initTrainer() {
 export const trainerScore = () => score;
 
 function pickClass(isClose) {
-  const close = $('#trClose').checked && Math.random() < 0.67;
+  const close = $('#trClose').checked && Math.random() < 0.67 && CLASS_NAMES.some((_, id) => isClose(id)); // with ICM, shoving can be clearly right with every hand
   const pool = [];
   for (let id = 0; id < 169; id++) if (!close || isClose(id)) for (let k = 0; k < CLASS_SIZE[id]; k++) pool.push(id);
   return pool[Math.floor(Math.random() * pool.length)];

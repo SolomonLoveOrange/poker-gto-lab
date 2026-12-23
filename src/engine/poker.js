@@ -148,13 +148,16 @@ export function parseRange(text) {
 export function classWeights(w) {           // average weight per class
   return Float64Array.from(CLASS_COMBOS, l => l.reduce((s, i) => s + w[i], 0) / l.length);
 }
+export const comboWeights = cw => Float64Array.from(CLASS_OF_COMBO, id => cw[id]);   // and back: every suit gets the weight of its class
 export function rangeCombos(w) { let s = 0; for (const x of w) s += x; return s; }
 
-// Compact text for a class-weight range, e.g. "TT+, A2s+, KTo+, 76s:0.5"
-export function rangeToText(cw) {
-  const out = [];
+// Compact text for a range, e.g. "TT+, A2s+, KTo+, 76s:0.5". w: the weights of the 169 classes or of the 1326 combos.
+// A hand whose suits have different weights is written suit by suit, e.g. "AhQh".
+export function rangeToText(w) {
+  const out = [], single = [], round = x => +x.toFixed(3);
+  const cw = w.length === 169 ? w : CLASS_COMBOS.map(l => { const x = round(w[l[0]]); if (l.every(i => round(w[i]) === x)) return x; single.push(...l.filter(i => round(w[i]) > 0)); return 0; });
   const fmt = (t, x) => (Math.abs(x - 1) < 1e-6 ? t : t + ':' + (+x.toFixed(3)));
-  const W = id => +cw[id].toFixed(3);
+  const W = id => round(cw[id]);
   // pairs
   runs(range(0, 12).reverse(), r => W(pairId(r))).forEach(([a, b, x]) => {
     const A = RANKS[a] + RANKS[a], Bn = RANKS[b] + RANKS[b];
@@ -167,6 +170,7 @@ export function rangeToText(cw) {
       out.push(fmt(a === h - 1 && b < a ? H + RANKS[b] + so + '+' : a === b ? H + RANKS[a] + so : H + RANKS[a] + so + '-' + H + RANKS[b] + so, x));
     });
   }
+  for (const i of single) out.push(fmt(comboStr(i), w[i]));
   return out.join(', ');
 }
 function runs(keys, wf) {

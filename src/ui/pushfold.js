@@ -85,7 +85,7 @@ async function go() {
       chip = await solve({ shover: seat, stacks: mineOnly, dead: I.dead, boards: 300 }, mine); if (!chip) return;
     }
     const both = (r, c) => `<b>${pct(r.pct, 0)}</b> (chip EV ${pct(c.pct, 0)})`;
-    info.innerHTML = `${seated.length + more.length} players, ${pay.length} paid. With ICM, ${and([`${seat} shoves ${both(now.push, chip.push)}`, ...now.calls.map((c, i) => `${c.seat} calls ${both(c, chip.calls[i])}`)])}. Outlined hands play differently than in chip EV.`
+    info.innerHTML = `${seated.length + more.length} players, ${pay.length} paid. With ICM, ${and([`${seat} shoves ${both(now.push, chip.push)}`, ...now.calls.map((c, i) => `${c.seat} calls ${both(c, chip.calls[i])}`)])}.`
       + (seat !== 'SB' && [seat, ...behind].some(s => I.stacks[s] < LOWEST) ? ` With stacks under ${LOWEST} bb, more than two players often call. That is not counted here, so this is less exact.` : '');
   } else if (seat === 'SB') now = blinds(solvePushFold(+st.value, +$('#pfDead').value));
   else { const args = { shover: seat, stacks: +st.value, dead: +$('#pfDead').value }; if (!done.has(JSON.stringify(args))) { wait(seat); await new Promise(r => setTimeout(r, 150)); if (mine !== job) return; } now = await solve(args, mine); if (!now) return; } // a short pause while the slider moves
@@ -97,7 +97,7 @@ function wait(seat) {
 }
 function show(seat, chip) {
   const chips = model === 'chip', unit = chips ? ' bb' : '% of the prize pool'; let c = called(res);
-  $('.pf').removeAttribute('aria-busy');
+  $('.pf').removeAttribute('aria-busy'); $$('#v-pushfold [data-icm]').forEach(el => { el.hidden = chips; });
   $('#pfPushT').innerHTML = `${seat} shoves<span>${pct(res.push.pct)} of hands</span>`;
   $('#pfHoverP').textContent = 'Point at a hand to see what shoving gains over folding.';
   const draw = (gridId, outId, r, base, col, verb) => {

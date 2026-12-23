@@ -60,7 +60,7 @@ main{padding:26px clamp(16px,2.4vw,32px) 48px;max-width:1680px;width:100%}
 .card.back{background:repeating-linear-gradient(45deg,#2b3644 0 4px,#232c38 4px 8px);border:1px solid #39465a}
 .s-s{color:#16181b}.s-h{color:#d62d32}.s-d{color:#1f63cf}.s-c{color:#178a44}
 .stackbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--empty)}.stackbar span{display:block;height:100%}
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:10px}.legend span{display:flex;gap:6px;align-items:center}.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:10px}.legend span{display:flex;gap:6px;align-items:center}.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}.legend i.box{border:2px solid #fff}
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.kv div{font-size:13px;color:var(--mute)}.kv b{display:block;font-size:22px;color:var(--ink);font-weight:700}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);font-size:14px}th{font-size:12px;color:var(--mute);font-weight:600;text-transform:none}
 .scroll{overflow-x:auto}
@@ -230,27 +230,26 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
 <style>
 .eq{display:grid;grid-template-columns:320px minmax(0,1fr) 300px;gap:16px;align-items:start}
 .eq-big{display:grid;grid-template-columns:1fr 1fr;gap:12px}.eq-big div{font-size:13px;color:var(--mute)}.eq-big b{display:block;font-size:34px;color:var(--ink);font-weight:800}
+.eq-p{display:grid;gap:8px}.eq-p .rchip{width:100%}#v-equity[aria-busy=true] :is(.eq-big,.grid){opacity:.35}
 @media(max-width:1300px){.eq{grid-template-columns:300px minmax(0,1fr)}.eq-right{grid-column:2}}
 @media(max-width:900px){.eq{grid-template-columns:minmax(0,1fr)}.eq-right{grid-column:auto}}
 </style>
 <section id="v-equity" class="view" hidden>
-  <div class="vh"><div><h1>Equity calculator</h1><p>How often a hand or range wins against another on any board.</p></div></div>
+  <div class="vh"><div><h1>Equity calculator</h1><p>How often a hand or range wins if there is no more betting. A tie counts as half a win.</p></div></div>
   <div class="eq">
     <div class="panel" style="display:grid;gap:14px">
       <div><label>Board (none, flop, turn or river)</label><div class="slots" id="eqBoard" style="margin-top:6px"></div></div>
-      <button type="button" class="rchip" id="eqP1"></button>
-      <button type="button" class="rchip" id="eqP2"></button>
-      <p class="mute small" style="margin:0">Type a single hand like AhKh in the editor, or paint a range.</p>
-      <button type="button" class="primary" id="eqGo">Calculate</button>
-      <p class="mute small" id="eqStatus" style="margin:0"></p>
+      <div class="eq-p" data-p="0"><div class="row between"><b>Player 1</b><div class="seg" role="group" aria-label="Player 1 has"><button type="button" data-one="1">One hand</button><button type="button" data-one="0">Range</button></div></div><div id="eqP1"></div></div>
+      <div class="eq-p" data-p="1"><div class="row between"><b>Player 2</b><div class="seg" role="group" aria-label="Player 2 has"><button type="button" data-one="1">One hand</button><button type="button" data-one="0">Range</button></div></div><div id="eqP2"></div></div>
+      <p class="mute small" id="eqStatus" style="margin:0" role="status"></p>
     </div>
     <div class="panel">
       <div class="eq-big" id="eqBig"></div>
-      <div class="gridhead"><span class="mute small" id="eqWho">Player 1's hands by equity</span><div class="seg" role="group" aria-label="Whose grid"><button type="button" data-p="0" aria-pressed="true">Player 1</button><button type="button" data-p="1" aria-pressed="false">Player 2</button></div></div>
+      <div id="eqHands"><div class="gridhead"><span class="mute small" id="eqWho"></span><div class="seg" role="group" aria-label="Whose hands to show" id="eqSide"><button type="button" data-p="0">Player 1</button><button type="button" data-p="1">Player 2</button></div></div>
       <div id="eqGrid"></div>
-      <div class="legend"><span><i style="background:rgb(63,122,214)"></i>0%</span><span><i style="background:rgb(70,78,92)"></i>50%</span><span><i style="background:rgb(229,72,77)"></i>100% (equity % in each cell)</span></div>
+      <div class="legend"><span><i style="background:rgb(63,122,214)"></i>0%</span><span><i style="background:rgb(70,78,92)"></i>50%</span><span><i style="background:rgb(229,72,77)"></i>100% (how often the hand wins)</span></div></div>
     </div>
-    <div class="panel eq-right" id="eqDetail"><p class="mute small">Point at a hand to see its combos.</p></div>
+    <div class="panel eq-right" id="eqDetail"></div>
   </div>
 </section>
 
@@ -293,8 +292,8 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
     </div>
   </div>
   <div class="pf">
-    <div class="panel"><div class="row between"><h2 id="pfPushT">SB shoves</h2><button type="button" class="ghost sm" data-copy="push">Copy range</button></div><div id="pfPush" style="margin-top:12px"></div><div class="hover" id="pfHoverP">Point at a hand to see what shoving gains over folding.</div></div>
-    <div class="panel"><div class="row between"><h2 id="pfCallT">BB calls</h2><button type="button" class="ghost sm" data-copy="call">Copy range</button></div><div id="pfCall" style="margin-top:12px"></div><div class="hover" id="pfHoverC">Point at a hand to see what calling gains over folding.</div></div>
+    <div class="panel"><div class="row between"><h2 id="pfPushT">SB shoves</h2><button type="button" class="ghost sm" data-copy="push">Copy range</button></div><div class="legend" data-icm hidden><span><i class="box"></i>White box = different from chip EV</span></div><div id="pfPush" style="margin-top:12px"></div><div class="hover" id="pfHoverP">Point at a hand to see what shoving gains over folding.</div></div>
+    <div class="panel"><div class="row between"><h2 id="pfCallT">BB calls</h2><button type="button" class="ghost sm" data-copy="call">Copy range</button></div><div class="legend" data-icm hidden><span><i class="box"></i>White box = different from chip EV</span></div><div id="pfCall" style="margin-top:12px"></div><div class="hover" id="pfHoverC">Point at a hand to see what calling gains over folding.</div></div>
   </div>
 </section>
 
