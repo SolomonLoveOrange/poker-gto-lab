@@ -1,0 +1,87 @@
+// Six-handed preflop table, 100 bb deep: who can do what, in order, until the betting ends.
+// The ranges for every decision are solved in advance (tools/build_table.mjs) and stored in data/table6.bin.
+// Rules that keep it small: no limping, one raise size per step, after a 4-bet only all-in, and at most
+// three players see a flop (an all-in can always be called). No DOM here.
+export const SEATS = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+export const POST = [2, 3, 4, 5, 0, 1];                                // order after the flop: higher acts later
+export const STACK = 100, MAX_WAY = 3;
+const BLINDS = [0, 0, 0, 0, 0.5, 1], N = 169, FULL = 200;              // stored in steps of half a percent
+const half = x => Math.min(STACK, Math.round(x * 2) / 2);
+const text = x => String(Math.round(x * 10) / 10);
+
+// Every decision (nodes) and every way the betting can end (ends), in a fixed order.
+// first: the first seat that still has cards (0 = everyone). ver: for each player, a number that changes with every action they take.
+export function buildTable({ first = 0 } = {}) {
+  const nodes = [], ends = []; let versions = 6;
+  const visit = (s, parent) => {
+    const alive = [0, 1, 2, 3, 4, 5].filter(p => !s.folded[p]), pot = s.c.reduce((a, b) => a + b, 0);
+    if (alive.length === 1 || s.actor < 0) {
+      const e = { type: alive.length === 1 ? 'win' : s.bet >= STACK ? 'allin' : 'flop', level: s.level, alive, c: s.c, ver: s.ver, pot, parent };
+      ends.push(e); return e;
+    }
+    const a = s.actor, n = { type: 'node', id: nodes.length, player: a, level: s.level, bet: s.bet, c: s.c, ver: s.ver, folded: s.folded, pot, parent, actions: [], children: [], vers: [], full: false };
+    nodes.push(n);
+    const add = (kind, label, change) => {
+      const v = versions++, t = { ...s, c: s.c.slice(), folded: s.folded.slice(), ver: s.ver.slice() };
+      t.ver[a] = v; change(t);
+      if (t.level === 0) t.actor = a < 4 ? a + 1 : -1;                 // folded round: the next seat may open, and the big blind wins if nobody does
+      else { t.actor = -1; for (let k = 1; k < 6; k++) { const p = (a + k) % 6; if (p === t.raiser) break; if (!t.folded[p] && t.c[p] < t.bet) { t.actor = p; break; } } }
+      n.actions.push({ kind, label }); n.vers.push(v); n.children.push(visit(t, n));
+    };
+    add('fold', 'Fold', t => { t.folded[a] = true; });
+    const raise = (to, label) => add(to >= STACK ? 'allin' : 'raise', to >= STACK ? 'All-in' : label, t => { t.bet = t.c[a] = to; t.level = to >= STACK ? 4 : s.level + 1; t.raiser = a; });
+    if (s.level === 0) { raise(a === 4 ? 3 : 2.5, `Raise to ${a === 4 ? 3 : 2.5}`); return n; }
+    const inPot = alive.filter(p => s.c[p] === s.bet).length;
+    if (s.bet >= STACK || inPot < MAX_WAY) add('call', `Call ${text(s.bet - s.c[a])}`, t => { t.c[a] = s.bet; }); else n.full = true;
+    if (s.bet < STACK) {
+      const later = POST[a] > POST[s.raiser], callers = inPot - 1;     // bigger when out of position, and one bet more for every caller
+      const to = s.level === 1 ? half(s.bet * (later ? 3 : 4.5) + callers * s.bet) : s.level === 2 ? half(s.bet * (later ? 2.2 : 2.6) + callers * s.bet) : STACK;
+      if (to < STACK * 0.6) raise(to, `${s.level + 2}-bet to ${text(to)}`);
+      if (to >= STACK * 0.6 || s.level === 2) raise(STACK);
+    }
+    return n;
+  };
+  const root = visit({ c: BLINDS, folded: SEATS.map((_, p) => p < first), level: 0, raiser: 5, actor: first, bet: 1, ver: [0, 1, 2, 3, 4, 5] }, null);
+  return { root, nodes, ends, versions };
+}
+
+// ---------------- the data file ----------------
+// 4 bytes that identify the tree, then for every decision and every action except the last, one number per hand class.
+export function treeKey(t) {
+  let h = 2166136261;
+  for (const n of t.nodes) for (const a of n.actions) for (const ch of `${n.player}${a.label};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+// strategy(n): Float64Array of actions x 169
+export function encodeTable(t, strategy) {
+  const out = new Uint8Array(4 + t.nodes.reduce((s, n) => s + (n.actions.length - 1) * N, 0)), k = treeKey(t); let o = 4;
+  for (let i = 0; i < 4; i++) out[i] = k >>> (8 * i);
+  for (const n of t.nodes) {
+    const s = strategy(n), nA = n.actions.length;
+    for (let h = 0; h < N; h++) {                                      // round so that the actions still add up to 100%
+      const x = Array.from({ length: nA }, (_, a) => s[a * N + h] * FULL), r = x.map(Math.floor); let left = FULL - r.reduce((a, b) => a + b, 0);
+      for (const a of [...x.keys()].sort((a, b) => (x[b] - r[b]) - (x[a] - r[a]))) if (left-- > 0) r[a]++;
+      for (let a = 0; a < nA - 1; a++) out[o + a * N + h] = r[a];
+    }
+    o += (nA - 1) * N;
+  }
+  return out;
+}
+export function decodeTable(t, bytes) {
+  const k = treeKey(t);
+  if ([0, 1, 2, 3].some(i => bytes[i] !== ((k >>> (8 * i)) & 255)) || bytes.length !== 4 + t.nodes.reduce((s, n) => s + (n.actions.length - 1) * N, 0)) throw new Error('The preflop table data does not fit this version of the app.');
+  let o = 4;
+  for (const n of t.nodes) { n.data = bytes.subarray(o, o += (n.actions.length - 1) * N); }
+  return t;
+}
+// How often hand class h takes action a
+export function chance(n, a, h) {
+  const last = n.actions.length - 1; if (a < last) return n.data[a * N + h] / FULL;
+  let s = FULL; for (let k = 0; k < last; k++) s -= n.data[k * N + h]; return s / FULL;
+}
+// Everyone's range (169 weights per seat) at a decision or at the end of the betting
+export function rangesAt(x) {
+  const r = SEATS.map(() => new Float64Array(N).fill(1));
+  for (let c = x, n = x.parent; n; c = n, n = n.parent) { const a = n.children.indexOf(c); for (let h = 0; h < N; h++) r[n.player][h] *= chance(n, a, h); }
+  return r;
+}

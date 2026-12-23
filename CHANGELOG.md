@@ -2,6 +2,17 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.2.0] - 2026-12-23
+
+### Added
+- **Preflop table**: go round a six-handed table, pick an action for each player and see every hand's strategy at each decision. Click a seat to fold round to it, or an earlier action to go back. The ranges are solved in advance, so the page answers at once.
+- At the end of the betting, the page shows the hands each player gets there with. Flops with two players open in the postflop solver.
+- `tools/build_table.mjs`, which solves the table and rebuilds its data file.
+- Five more tests (59 in total).
+
+### Changed
+- The big blind tool and Calibrate are now under *Advanced* on the Preflop page.
+
 ## [3.1.0] - 2026-12-23
 
 ### Added

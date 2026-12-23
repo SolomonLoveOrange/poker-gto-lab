@@ -27,7 +27,8 @@ practise against the solver and review your own hands. Free, private, nothing to
 |---|---|
 | 🎯 **Postflop solver** | Solves any flop, turn or river spot with Discounted CFR. Pick bet sizes, see every hand's strategy, EV and equity, and click through the whole game tree, dealing turn and river cards as you go. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
-| 🃏 **Preflop** | Big-blind defence against any opener, including 3-bets, 4-bets and all-ins, from a simplified preflop model. **Calibrate** replaces its fixed position bonus with results measured from real flop solves. Open any pot that reaches a flop in the postflop solver with one click. |
+| 🃏 **Preflop** | Go round a six-handed table: pick an action for each player and see how every hand should play, up to 4-bets and all-ins. Open any two-player flop in the postflop solver with one click. |
+| 🎯 **Big blind and Calibrate** | Under *Advanced* on the Preflop page: big-blind defence for any stack, sizes and opening range. **Calibrate** measures the value of position from real flop solves. |
 | ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
 | 🎮 **Practice** | Play turn and river spots against the solver and see how much EV each decision cost. |
@@ -39,7 +40,7 @@ practise against the solver and review your own hands. Free, private, nothing to
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/preflop.png" alt="Preflop model: big blind defence against a button open"><br><sub><b>Preflop</b>: big-blind defence against a button open, after calibration</sub></td>
+    <td width="50%"><img src="docs/images/preflop.png" alt="Preflop table: the big blind facing a button raise"><br><sub><b>Preflop</b>: go round the table, one decision at a time</sub></td>
     <td width="50%"><img src="docs/images/pushfold.png" alt="Push/fold ranges at 10 big blinds"><br><sub><b>Push/fold</b>: shove and call ranges at 10 bb, with EV per hand</sub></td>
   </tr>
   <tr>
@@ -104,7 +105,8 @@ poker-gto-lab/
 │   ├── engine/             # pure poker maths, no DOM: runs in the browser or Node
 │   │   ├── poker.js        #   cards, hand evaluation, ranges
 │   │   ├── postflop.js     #   game tree + Discounted CFR solver
-│   │   ├── preflop.js      #   preflop model
+│   │   ├── table.js        #   six-handed preflop table: rules and stored ranges
+│   │   ├── preflop.js      #   big blind model
 │   │   ├── calibrate.js    #   measures the preflop model's position bonus from flop solves
 │   │   ├── flop-sample.js  #   the fixed flops used for that
 │   │   ├── pushfold.js     #   push/fold equilibrium (CFR+)
@@ -112,7 +114,7 @@ poker-gto-lab/
 │   │   └── hand-history.js #   PokerStars / GGPoker parser and stats
 │   ├── solver/             # multi-threaded solving with Web Workers
 │   └── ui/                 # one module per page
-├── data/                   # equity table and sample hands
+├── data/                   # equity table, preflop ranges and sample hands
 ├── tests/                  # node:test suite
 ├── tools/                  # scripts that rebuild the data files
 └── docs/                   # write-up and screenshots
@@ -124,13 +126,14 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 54 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 59 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
 - the multi-threaded solver matches the single-threaded one exactly;
 - the memory estimate matches the real tree;
 - in the preflop model both players' shares add up to 1, their EVs add up to the pot, and a fixed edge gives the same answer as before calibration existed;
+- the six-handed table gives the same answer as the big blind model when only two players take part;
 - a calibration that was stopped and resumed gives the same result as one that wasn't;
 - the preflop page's default sizes work at every stack depth;
 - the page loads nothing from other servers;
@@ -142,9 +145,10 @@ Tests run automatically on every push with GitHub Actions.
 
 ## Known limits
 
-Version 3.1 is the finished version, and no more features are planned. These limits are there by design:
+Version 3.2 is the finished version, and no more features are planned. These limits are there by design:
 
-- **Preflop covers the big blind against one opener.** Spots with players still to act would need a different model.
+- **The preflop table has fixed rules:** six players, 100 bb each, no antes, no limping, one raise size per step, and at most three players see a flop.
+- **Its ranges are approximate.** Play after the flop is estimated, using results measured for the button and big blind for every pair of seats. Use them to learn the shape of each range, not exact percentages. Two known weak spots: players facing a 3-bet probably go all-in too often instead of making a 4-bet, and pots with three players are the least certain.
 - **Calibration measures single-raised and 3-bet pots, without raises after the flop.** 4-bet pots keep the fixed position edge. Raises would make many flops several times slower to solve, and in a small test they changed only a few percent of the big blind's hands.
 - **Calibrated numbers are estimates.** How often the big blind folds instead of calling can be several points off. The page shows the uncertainty.
 - **Flop solves need memory**, from under 0.1 GB to more than 1 GB for the usual ranges. Turn and river spots are light.

@@ -8,6 +8,7 @@ import { initTrainer, trainerScore } from './ui/trainer.js';
 import { initCharts } from './ui/charts.js';
 import { initAnalyzer } from './ui/analyzer.js';
 import { initPreflop } from './ui/preflop.js';
+import { initTable } from './ui/table.js';
 import { initEquity } from './ui/equity.js';
 import { initPractice } from './ui/practice.js';
 import { RFI_POSITIONS, chartText, chartWeights, syncCharts } from './open-charts.js';
@@ -26,7 +27,7 @@ addEventListener('hashchange', route);
 
 const TOOLS = [
   { id: 'solver', title: 'Postflop solver', text: 'Solve any flop, turn or river spot and see how every hand should play.' },
-  { id: 'preflop', title: 'Preflop', text: 'Big-blind defense, 3-bets and 4-bets, from a simplified model.' },
+  { id: 'preflop', title: 'Preflop', text: 'Go round the table seat by seat and see how every hand should play.' },
   { id: 'practice', title: 'Practice', text: 'Play spots against the solver and see the EV cost of each decision.' },
   { id: 'pushfold', title: 'Push/fold', text: 'Short-stack shove and call ranges, with ICM for tournaments.' },
   { id: 'equity', title: 'Equity', text: 'Hand or range against hand or range on any board.' },
@@ -61,6 +62,7 @@ function boot(data = {}) {
   initAnalyzer();
   initEquity();
   initPractice();
+  initTable();
   window.claude?.hot?.snapshot?.(() => ({ sv: solverInputs(), pf: eqReady ? pushfoldState() : data.pf }));
   fetch('data/equity169.json').then(r => r.json()).then(flat => {
     setEquityTable(flat);

@@ -273,14 +273,18 @@ function heat(v, lo, hi) {
 
 // Open a spot from elsewhere (home page, hand review)
 export function openSpot(s, autoSolve = true) { fill(s); location.hash = '#solver'; if (autoSolve) solve(); }
-// Open a pot from the preflop page. It keeps the flop on the board and waits for Solve, so the flop can be changed first.
-export function openFlop(s, note) {
-  fill({ ...s, board: S.board.filter(Boolean).slice(0, 3) });
+// Open a pot from the preflop page: { pot, stack, oop, ip }, level 1 = single-raised, 2 = 3-bet, 3 = 4-bet pot. It keeps the
+// flop on the board and waits for Solve, so the flop can be changed first. Returns what went wrong, or ''.
+export function openFlop(s, level, note) {
+  if (running) return 'The Postflop solver is still solving. Stop it first.';
+  const bet = level === 2 ? '50' : '33';                                               // one size keeps a flop small; 50% gets most 3-bet stacks in by the river
+  fill({ ...s, ob: bet, ib: bet, rs: '', mr: 0, ai: false, board: S.board.filter(Boolean).slice(0, 3) });
   showSeq++; rep = solved = null; path = []; crumbs = []; pinned = null;                // the old result is for another spot
   for (const id of ['svCrumb', 'svActs', 'svBar', 'svBoardNow', 'svKpis', 'svWho', 'svErr']) $('#' + id).innerHTML = '';
   $('#svGridWrap').hidden = $('#svDeal').hidden = true; $('#svProg').style.width = '0%';
   $('#svDetail').innerHTML = '<p class="mute small">Press Solve to see the strategy.</p>';
   $('#svStatus').textContent = note;
   location.hash = '#solver';
+  return '';
 }
 export { listSpots };

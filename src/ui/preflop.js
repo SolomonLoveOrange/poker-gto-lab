@@ -1,4 +1,4 @@
-// Preflop page: big-blind defence against an open, solved with the preflop model (engine/preflop.js).
+// Preflop page, Advanced: big-blind defence against an open, solved with the preflop model (engine/preflop.js).
 // Calibrate (engine/calibrate.js) replaces the model's fixed position edge with results from real flop solves.
 import { CLASS_NAMES, CLASS_SIZE, parseRange, classWeights } from '../engine/poker.js';
 import { PreflopSolver, defaultSizes, postflopSpot, sizesOk } from '../engine/preflop.js';
@@ -235,9 +235,8 @@ function drawSend() {
   el.hidden = !pots.length;
   el.innerHTML = '<span class="mute small">Open in the Postflop solver:</span>' + pots.map((p, i) => `<button type="button" class="ghost sm" data-i="${i}">${names[p.kind]} · ${num(p.pot, 1)} bb ›</button>`).join('') + '<span class="err" role="alert"></span>';
   $$('button', el).forEach(b => b.onclick = () => {
-    if (solverUse().busy) { $('.err', el).textContent = 'The Postflop solver is still solving. Stop it first.'; return; }
-    const p = pots[+b.dataset.i], bet = p.kind === '3bet' ? '50' : '33'; // one size keeps a flop small; 50% gets most 3-bet stacks in by the river
-    openFlop({ ...p, ob: bet, ib: bet, rs: '', mr: 0, ai: false }, `Ranges from the Preflop page: ${who}, ${names[p.kind].toLowerCase()}. Pick a flop, then press Solve.`);
+    const p = pots[+b.dataset.i];
+    $('.err', el).textContent = openFlop(p, ['srp', '3bet', '4bet'].indexOf(p.kind) + 1, `Ranges from the Preflop page: ${who}, ${names[p.kind].toLowerCase()}. Pick a flop, then press Solve.`);
   });
 }
 function draw() {

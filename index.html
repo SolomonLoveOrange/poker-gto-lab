@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GTO Lab · Poker GTO solver in your browser</title>
-<meta name="claude:search" content="A dark-themed poker study lab for No-Limit Hold'em: a postflop solver for flop, turn and river spots that computes game theory optimal strategies on several CPU threads, a simplified preflop model for big-blind defense, practice against the solver with EV loss per decision, an equity calculator, push/fold with chip EV and ICM, a preflop trainer, editable open charts, and hand history review with a hand replayer and AI coaching. Looks like a dark solver study app with colour-coded 13x13 strategy grids.">
-<meta name="description" content="GTO Lab: a free, in-browser poker GTO solver and study lab for No-Limit Hold'em. Flop, turn and river solver, preflop model, push/fold with ICM, equity calculator, practice mode, trainer and hand review.">
+<meta name="claude:search" content="A dark-themed poker study lab for No-Limit Hold'em: a postflop solver for flop, turn and river spots that computes game theory optimal strategies on several CPU threads, a six-handed preflop table with every seat's strategy, practice against the solver with EV loss per decision, an equity calculator, push/fold with chip EV and ICM, a preflop trainer, editable open charts, and hand history review with a hand replayer and AI coaching. Looks like a dark solver study app with colour-coded 13x13 strategy grids.">
+<meta name="description" content="GTO Lab: a free, in-browser poker GTO solver and study lab for No-Limit Hold'em. Flop, turn and river solver, six-handed preflop table, push/fold with ICM, equity calculator, practice mode, trainer and hand review.">
 <meta name="theme-color" content="#0d1015">
 <meta property="og:title" content="GTO Lab: poker GTO solver in your browser">
 <meta property="og:description" content="Solve flop, turn and river spots, study preflop and push/fold with ICM, and review your hands. Free, no install.">
@@ -183,10 +183,36 @@ details.more .in{display:grid;gap:10px;margin-top:10px}
 .pre-ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;align-items:end}
 .pre{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
 @media(max-width:1000px){.pre{grid-template-columns:minmax(0,1fr)}}
+.seats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.seat{display:grid;gap:2px;justify-items:start;padding:10px 12px;min-height:84px;text-align:left;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-weight:500}
+.seat b{font-size:17px}.seat span{font-size:14px;color:var(--mute);display:flex;align-items:center;gap:6px}.seat i{width:9px;height:9px;border-radius:50%;flex:none}.seat i[style*=transparent]{display:none}.seat small{font-size:12px;color:var(--faint)}
+.seat.turn{border-color:var(--accent);background:#e5484d1f}.seat.turn span{color:var(--ink)}.seat.out{opacity:.45}.seat:disabled{opacity:.7}
+.tb-ranges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),440px));gap:20px;margin-top:14px}.tb-ranges .mg{margin-top:8px}
+.adv{margin-top:24px;border-top:1px solid var(--line);padding-top:16px}.adv>summary{cursor:pointer;font-weight:600;color:var(--mute);min-height:32px}.adv[open]>summary{margin-bottom:12px}
+@media(max-width:760px){.seats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style>
 <section id="v-preflop" class="view" hidden>
-  <div class="vh"><div><h1>Preflop <span class="mute" style="font-size:18px;font-weight:600">model</span></h1><p>How the big blind defends against an open, and the 3-bet and 4-bet play after it.</p></div></div>
+  <div class="vh"><div><h1>Preflop</h1><p>Go round the table. Pick what each player does and see how every hand should play.</p></div>
+    <div class="row"><button type="button" class="ghost" id="tbBack" disabled>Back one step</button><button type="button" class="ghost" id="tbNew" disabled>New hand</button></div></div>
   <div class="panel">
+    <div class="seats" id="tbSeats"></div>
+    <div class="crumb" id="tbCrumb" style="margin:12px 0 0"></div>
+    <p class="small" id="tbRare" role="status" style="margin:10px 0 0" hidden>This almost never happens when everyone plays well, so treat these ranges as a rough guess.</p>
+  </div>
+  <div class="pre" id="tbPlay">
+    <div class="panel">
+      <div class="acts" id="tbActs"></div>
+      <div class="stackbar" id="tbBar"></div>
+      <p class="mute small" id="tbWho" style="margin:12px 0 8px">Loading the ranges…</p>
+      <div id="tbGrid"></div><div class="legend" id="tbLegend"></div>
+    </div>
+    <div class="panel" id="tbDetail"></div>
+  </div>
+  <div class="panel" id="tbEnd" style="margin-top:16px" hidden></div>
+  <p class="mute small" style="margin:16px 0 0">Six players, 100 bb each, no antes. The ranges come from a simplified model: good for learning how each seat plays, not for exact percentages. They can differ a little from My charts.</p>
+  <details class="adv" id="pfAdvanced"><summary>Advanced: other stacks and sizes for the big blind, and Calibrate</summary>
+  <div class="panel">
+    <h2 style="margin-bottom:4px">Big blind against one raise</h2><p class="mute small" style="margin:0 0 14px">Solves how the big blind defends when everyone else folds, for any stack, sizes and opening range.</p>
     <div class="pre-ctl">
       <label>Opener<select id="pfOpener"></select></label>
       <label>Stacks (bb)<input id="pfStackP" type="number" min="10" step="5" value="100"></label>
@@ -227,6 +253,7 @@ details.more .in{display:grid;gap:10px;margin-top:10px}
     </div>
     <div class="panel" id="pfDetail"><p class="mute">Press Solve to see the strategy.</p></div>
   </div>
+  </details>
 </section>
 
 <!-- ============ PRACTICE ============ -->

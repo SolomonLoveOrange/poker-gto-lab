@@ -6,8 +6,9 @@ This page explains the maths and the engineering behind each tool. Everything ru
 - [The postflop solver](#the-postflop-solver)
 - [Solving on several threads](#solving-on-several-threads)
 - [Push/fold and ICM](#pushfold-and-icm)
-- [The preflop model](#the-preflop-model)
-- [Calibrating the preflop model](#calibrating-the-preflop-model)
+- [The preflop table](#the-preflop-table)
+- [The big blind model](#the-big-blind-model)
+- [Calibrating the big blind model](#calibrating-the-big-blind-model)
 - [Equity calculator](#equity-calculator)
 - [Hand review](#hand-review)
 - [Data files](#data-files)
@@ -96,11 +97,44 @@ Push/fold is the heads-up game where the small blind shoves or folds and the big
 
 At 10 bb with no antes, the solver gives the well-known equilibrium: the small blind shoves 58.3% of hands and the big blind calls 37.5%.
 
-## The preflop model
+## The preflop table
+
+[`src/engine/table.js`](../src/engine/table.js) · [`tools/table-solver.mjs`](../tools/table-solver.mjs) · [`tools/build_table.mjs`](../tools/build_table.mjs)
+
+The main view of the Preflop page covers all six seats. It has 16,137 decisions, so it is solved in advance and the page only looks up the answer.
+
+**The rules.** 100 bb each, no antes, no limping. The first raise is to 2.5 bb (3 bb from the small blind). A 3-bet is 3 times the raise in position and 4.5 times out of position, a 4-bet is 2.2 or 2.6 times, plus one more bet for every caller. After a 4-bet the only raise left is all-in. At most three players see a flop, but an all-in can always be called.
+
+**Solving.** Discounted CFR over the 169 hand classes, for all six players at once. With more than two players, CFR has no guarantee of reaching a perfect equilibrium, so the build script measures the result instead: how much each seat could still gain by playing perfectly against the others.
+
+After 600 rounds, no seat could gain more than 0.003 bb per hand. All seats' results add up to 0.02 bb instead of exactly 0, because of the approximations below. The first raise comes from:
+
+| UTG | HJ | CO | BTN | SB |
+|---|---|---|---|---|
+| 17.4% | 20.5% | 25.8% | 49.0% | 30.9% |
+
+Facing the button's raise, the big blind folds 48.0%, calls 36.2% and 3-bets 15.8%. The [calibrated big blind model](#an-example), which uses a slightly different button range, gives 47.5%, 36.9% and 15.5%.
+
+**What a flop is worth.** Play after the flop is not solved. Instead:
+
+- **Two players, single-raised or 3-bet pot:** equity plus the bonuses per hand from [calibration](#calibrating-the-big-blind-model). They were measured for the big blind against the button and are used for every pair of seats, so the other seats are less certain.
+- **Two players, 4-bet pot:** equity plus the fixed Medium edge for the player in position.
+- **Three players:** each hand's equity against both opponents at once, from 400 dealt boards for every set of three hands, plus the Medium edge for the last player to act.
+- **All-ins:** exact equity with two players, dealt boards with three, and an estimate from the equities against each opponent with four or more. Pots with three players that come up less than once in 100 million hands use that estimate too.
+
+Two weak spots follow from this. 4-bet pots only have the fixed edge, so players facing a 3-bet probably go all-in too often instead of making a 4-bet. And nothing was measured for three players, so those pots are the least certain.
+
+Folded players' cards are ignored, which slightly changes what the players behind them are likely to hold.
+
+**Lines nobody should take.** You can pick any action, also ones a good player never takes. So that the answers after them still make sense, every player takes a "wrong" action 0.2% of the time while solving, mostly with hands that lose little by it. The page marks such lines as a rough guess.
+
+No published charts are used, and nothing was adjusted to match one.
+
+## The big blind model
 
 [`src/engine/preflop.js`](../src/engine/preflop.js)
 
-A full preflop-to-river solve needs every flop in memory at once: 1,755 strategically different flops, each a big tree. That's far too much for a browser, so the preflop page uses a model instead:
+A full preflop-to-river solve needs every flop in memory at once: 1,755 strategically different flops, each a big tree. That's far too much for a browser, so *Advanced* on the Preflop page uses a model instead. Unlike the table, it works for any stack, sizes and opening range:
 
 - The tree starts with an open. The big blind can fold, call, 3-bet or shove. Facing a 3-bet, the opener can fold, call, 4-bet or shove. Facing a 4-bet, the big blind can fold, call or shove. A raise to 60% of the stack or more is played as an all-in.
 - **All-ins** are scored with exact equity.
@@ -115,7 +149,7 @@ The model is solved with DCFR over the 169 classes, and the page reports how clo
 
 **Open in the Postflop solver** takes a pot that reaches the flop and fills in the solver page: both ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out. It starts with one bet size and no raises, so a flop fits in the default memory limit, and you can change the flop and the sizes before solving.
 
-## Calibrating the preflop model
+## Calibrating the big blind model
 
 [`src/engine/calibrate.js`](../src/engine/calibrate.js) · [`src/engine/flop-sample.js`](../src/engine/flop-sample.js)
 
@@ -210,4 +244,5 @@ Big blind against a 2.5 bb button open, 100 bb deep, 3-bet to 11.5 bb, 4-bet to 
 |---|---|---|
 | `data/equity169.json` | All-in equity for every pair of the 169 hand classes, ×10,000 (50,000 random runouts per matchup) | `python3 tools/build_equity_table.py` (needs a C compiler) |
 | `src/engine/flop-sample.js` | The fixed flops and weights used for calibration | `node tools/build_flop_sample.mjs` |
+| `data/table6.bin` | Every hand's strategy at every decision of the preflop table, in steps of half a percent, compressed | `node tools/build_table.mjs` |
 | `data/sample-hands.txt` | 400 sample hands played by simple bots, for the hand review demo | `python3 tools/gen_hands.py 400 1 > data/sample-hands.txt` |
