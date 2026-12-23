@@ -5,7 +5,7 @@ labels: bug
 ---
 
 **Which tool?**
-Postflop solver / Preflop / Practice / Push/fold / Equity / Trainer / My charts / Hand review
+Solver / Practice / Push/fold / Equity / Trainer / My charts / Hand review
 
 **What happened?**
 

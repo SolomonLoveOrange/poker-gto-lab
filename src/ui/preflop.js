@@ -1,4 +1,4 @@
-// Preflop page, Advanced: big-blind defence against an open, solved with the preflop model (engine/preflop.js).
+// Solver page, big blind tool: big-blind defence against an open, solved with the preflop model (engine/preflop.js).
 // Calibrate (engine/calibrate.js) replaces the model's fixed position edge with results from real flop solves.
 import { CLASS_NAMES, CLASS_SIZE, parseRange, classWeights } from '../engine/poker.js';
 import { PreflopSolver, defaultSizes, postflopSpot, sizesOk } from '../engine/preflop.js';
@@ -8,7 +8,8 @@ import { SolverClient } from '../solver/client.js';
 import { estimate } from '../solver/coordinator.js';
 import { chartText, onChartsChange } from '../open-charts.js';
 import { $, $$, esc, pct, num, signed, drawGrid, miniGrid, actionColors, editRange, combosOf } from './common.js';
-import { openFlop, solverSettings, solverUse } from './solver.js';
+import { onSettings, solveSeconds, solverSettings } from './setup.js';
+import { playPot, solverUse } from './solver.js';
 import { local } from '../storage.js';
 
 const OPENERS = ['UTG', 'HJ', 'CO', 'BTN', 'SB'];
@@ -29,7 +30,7 @@ export function initPreflop() {
   for (const id of ['pfOpen', 'pfTB', 'pfFB', 'pfAnte', 'pfEdge']) $('#' + id).onchange = refresh;
   $('#pfRange').onclick = () => editRange(`${$('#pfOpener').value} opening range`, currentOpen(), t => { openText = t; renderRange(); });
   $('#pfGo').onclick = solve;
-  $$('#v-preflop [data-view]').forEach(b => b.onclick = () => { view = b.dataset.view; $$('#v-preflop [data-view]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
+  $$('#pfAdvanced [data-view]').forEach(b => b.onclick = () => { view = b.dataset.view; $$('#pfAdvanced [data-view]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
   $$('#pfWhich button').forEach(b => b.onclick = () => showVersion(b.dataset.which));
   const last = local.get('calibrateRun', {});
   $('#pcRun').value = last.run || 'quick'; $('#pcAcc').value = last.target || 1;
@@ -40,7 +41,7 @@ export function initPreflop() {
   $('#pcGo').onclick = startCalibration;
   $('#pcStop').onclick = () => { run?.abort.abort(); run?.client.dispose(); };
   onChartsChange(renderRange);                                           // the range may come from My charts
-  addEventListener('hashchange', () => { if (location.hash === '#preflop') refresh(); }); // solver settings may have changed
+  onSettings(refresh);
   if (!saved) defaults();
   renderRange();
 }
@@ -114,12 +115,10 @@ const gb = b => (b / 1e9).toFixed(1) + ' GB';
 
 // Memory and time for one flop of each pot. The time starts from a typical desktop and is corrected by the
 // flops this computer has already solved (calSpeed).
-const ITERATIONS = { 2: 35, 1: 50, 0.5: 70 };
 function flopCost(spot, target) {
-  const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31;
   return new PreflopSolver(spot).flopSpots().filter(p => POT_NAMES[p.kind] && p.behind > 0).map(p => {
     const job = flopJob({ ...p, inputs: flopRanges(spot, p).ranges }, 'Kh7d2c', target), { bytes } = estimate(job.cfg, job.weights);
-    return { kind: p.kind, bytes, seconds: 3 + (ITERATIONS[target] || 50) * bytes / 1e9 * 4.7 / eff };
+    return { kind: p.kind, bytes, seconds: solveSeconds(bytes, target) };
   });
 }
 const speed = () => { const s = local.get('calSpeed', 1); return s > 0.05 && s < 50 ? s : 1; };
@@ -130,7 +129,7 @@ function refresh() { clearTimeout(refreshTimer); refreshTimer = setTimeout(refre
 function refreshNow() {
   if (run) return;
   const set = solverSettings(), use = $('#pcUse');
-  use.innerHTML = `Uses ${set.threads} thread${set.threads > 1 ? 's' : ''} and up to ${set.memLimit / 1000} GB, from <a href="#solver" style="color:inherit">Solver settings</a>.`;
+  use.innerHTML = `Uses ${set.threads} thread${set.threads > 1 ? 's' : ''} and up to ${set.memLimit / 1000} GB, from Solver settings above.`;
   let got; try { got = readSpot(); } catch { $('#pcSaved').textContent = ''; $('#pcEst').textContent = ''; $('#pcResult').innerHTML = ''; return; }
   const cost = flopCost(got.spot, runOptions().target), one = cost.reduce((s, c) => s + c.seconds, 0) * speed(), o = runOptions();
   for (const [k, p] of Object.entries(PRESETS)) $(`#pcRun option[value=${k}]`).textContent = `${k[0].toUpperCase() + k.slice(1)} · ${p.flops} flops, ${p.rounds} rounds · about ${fmtTime(one * p.flops * p.rounds)}`;
@@ -146,7 +145,7 @@ async function startCalibration() {
   let spot; const o = runOptions(), set = solverSettings();
   try {
     spot = readSpot().spot;                                              // a frozen copy: later edits can't reach this run
-    if (solverUse().busy) throw new Error('The Solver page is still solving. Stop it first, because both need a lot of memory.');
+    if (solverUse().busy) throw new Error('The hand above is still being solved. Stop it first, because both need a lot of memory.');
     const need = Math.max(0, ...flopCost(spot, o.target).map(c => c.bytes));
     if (!need) throw new Error('This setup has no pot that reaches a flop with money left to bet.');
     if (need > set.memLimit * 1e6) throw new Error(`Each flop needs about ${gb(need)}, more than your ${set.memLimit / 1000} GB memory limit. Raise the limit in Solver settings.`);
@@ -175,7 +174,7 @@ async function startCalibration() {
         const k = s.solve && Number.isFinite(s.solve.expl) ? Math.min(0.95, Math.max(0, Math.log(100 / s.solve.expl) / Math.log(100 / o.target))) : 0;
         const left = (s.total - s.done - k) * typical * (secs.length ? speed() : before);
         prog.style.width = 100 * (s.done + k) / s.total + '%';
-        stat.textContent = `Round ${s.round} of ${s.rounds} · flop ${Math.min(s.done + 1, s.total)} of ${s.total} (${s.flop}, ${POT_NAMES[s.kind].toLowerCase()})${s.solve?.phase === 'solve' && Number.isFinite(s.solve.expl) ? ` · ${s.solve.expl.toFixed(1)}% from perfect` : ''} · about ${fmtTime(left)} left${s.reused ? ` · ${s.reused} reused` : ''}${held > 3e8 ? ` · the Solver page also holds ${gb(held)}; reload the page if memory is tight` : ''}`;
+        stat.textContent = `Round ${s.round} of ${s.rounds} · flop ${Math.min(s.done + 1, s.total)} of ${s.total} (${s.flop}, ${POT_NAMES[s.kind].toLowerCase()})${s.solve?.phase === 'solve' && Number.isFinite(s.solve.expl) ? ` · ${s.solve.expl.toFixed(1)}% from perfect` : ''} · about ${fmtTime(left)} left${s.reused ? ` · ${s.reused} reused` : ''}${held > 3e8 ? ` · the last solved hand also holds ${gb(held)}; reload the page if memory is tight` : ''}`;
         if (unsaved) err.textContent = 'Progress can\'t be saved: this browser\'s storage is full or turned off. Stopping would lose the finished flops.';
       },
     });
@@ -228,16 +227,13 @@ function drawResult(rec) {
 
 // ---------------- the strategy ----------------
 function show() { rep = solver.report(path); draw(); drawSend(); }
-// One button for each pot that reaches a flop: opens it in the postflop solver with both ranges, the pot and the stacks
+// One button for each pot that reaches a flop: plays it at the top of the page, with both ranges, the pot and the stacks
 function drawSend() {
-  const el = $('#pfSend'), names = { ...POT_NAMES, '4bet': '4-bet pot' }, who = `${solver.spot.opener} vs BB`;
-  const pots = solver.flopSpots().map(f => ({ kind: f.kind, ...postflopSpot(f) })).filter(p => p.stack > 0 && p.oop && p.ip);
+  const el = $('#pfSend'), names = { ...POT_NAMES, '4bet': '4-bet pot' }, opener = solver.spot.opener;
+  const pots = solver.flopSpots().map(f => ({ kind: f.kind, names: f.ip === 0 ? ['BB', opener] : [opener, 'BB'], ...postflopSpot(f) })).filter(p => p.stack > 0 && p.oop && p.ip);
   el.hidden = !pots.length;
-  el.innerHTML = '<span class="mute small">Open in the Postflop solver:</span>' + pots.map((p, i) => `<button type="button" class="ghost sm" data-i="${i}">${names[p.kind]} · ${num(p.pot, 1)} bb ›</button>`).join('') + '<span class="err" role="alert"></span>';
-  $$('button', el).forEach(b => b.onclick = () => {
-    const p = pots[+b.dataset.i];
-    $('.err', el).textContent = openFlop(p, ['srp', '3bet', '4bet'].indexOf(p.kind) + 1, `Ranges from the Preflop page: ${who}, ${names[p.kind].toLowerCase()}. Pick a flop, then press Solve.`);
-  });
+  el.innerHTML = '<span class="mute small">Play the flop:</span>' + pots.map((p, i) => `<button type="button" class="ghost sm" data-i="${i}">${names[p.kind]} · ${num(p.pot, 1)} bb ›</button>`).join('');
+  $$('button', el).forEach(b => b.onclick = () => { const { kind, ...pot } = pots[+b.dataset.i]; playPot(pot); });
 }
 function draw() {
   if (!rep) return;

@@ -3,6 +3,7 @@
 This page explains the maths and the engineering behind each tool. Everything runs in the browser in plain JavaScript (ES modules and Web Workers), with no server and no build step.
 
 - [Poker basics](#poker-basics)
+- [One hand, from the first decision to the river](#one-hand-from-the-first-decision-to-the-river)
 - [The postflop solver](#the-postflop-solver)
 - [Solving on several threads](#solving-on-several-threads)
 - [Push/fold and ICM](#pushfold-and-icm)
@@ -24,13 +25,36 @@ This page explains the maths and the engineering behind each tool. Everything ru
 - There are 1,326 two-card **combos**, grouped into the 169 **hand classes** of the usual 13×13 grid (AA, AKs, AKo…).
 - Ranges are written the usual way (`TT+, AQs+, KQo:0.5`) and become a weight from 0 to 1 for each of the 1,326 combos.
 
+## One hand, from the first decision to the river
+
+[`src/ui/solver.js`](../src/ui/solver.js) · [`src/ui/setup.js`](../src/ui/setup.js)
+
+The Solver page is one hand. The page keeps a list of everything that happened (an action, a flop, a card), and going back means dropping the end of that list. Where the answers come from changes on the way:
+
+1. **Before the flop** every decision is looked up in the [preflop table](#the-preflop-table).
+2. **When two players see the flop**, the page takes both ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out.
+3. **When you deal the flop**, the [postflop solver](#the-postflop-solver) solves it to the river, for every turn and river card at once.
+4. **After that** every step is looked up in the solved tree. Going back and dealing the same flop again uses the same result.
+
+The two parts are solved separately, so they are not one equilibrium: before the flop, the value of seeing a flop is an estimate.
+
+**Bet sizes.** Each street has one size: 33% of the pot on the flop, then 75% and 75%. Raises (60% of the pot) are allowed on the flop. This matters a lot. Button against big blind on K♥7♦2♣, solved with the same ranges to about 0.5% of the pot:
+
+| Raises allowed | Big blind bets first | Button bets after a check | Memory |
+|---|---|---|---|
+| None | 41% | 98% | 0.8 GB |
+| On the flop | 7% | 62% | 1.3 GB |
+| On every street | 13% | 68% | 3.5 GB |
+
+Without raises nobody can punish a bet, so both players bet far too often. How often a player bets is the least certain number, because many hands win almost the same either way: solved further, to 0.25%, the big blind bets first 4% of the time with raises on the flop. The page offers all three choices and shows the time and memory of each.
+
 ## The postflop solver
 
 [`src/engine/postflop.js`](../src/engine/postflop.js)
 
 ### The game tree
 
-A spot is a board (3, 4 or 5 cards), two ranges, a pot, a stack and bet sizes (one list for every street, or a list per street). The builder turns this into a tree:
+A spot is a board (3, 4 or 5 cards), two ranges, a pot, a stack, and bet and raise sizes (one list for every street, or a list per street). The builder turns this into a tree:
 
 - **Player nodes**: check, bet (each size as a % of the pot), call, raise, fold and all-in.
 - **Chance nodes** between streets, with one child for every card that can still come.
@@ -68,7 +92,7 @@ A flop tree can need hundreds of megabytes and many seconds per iteration, so so
 
 ```mermaid
 flowchart LR
-  UI["Page<br/>(solver, practice, preflop)"] -- "solve / report / values" --> W["Solver thread<br/>(worker.js)"]
+  UI["Page<br/>(solver, practice, Calibrate)"] -- "solve / report / values" --> W["Solver thread<br/>(worker.js)"]
   W --> C["Coordinator<br/>first street"]
   C -- "cards 0, K, 2K…" --> H1["Helper thread 1"]
   C -- "cards 1, K+1, 2K+1…" --> H2["Helper thread 2"]
@@ -83,7 +107,7 @@ flowchart LR
 
 Splitting the work this way gives exactly the same numbers as solving on one thread. The tests check this.
 
-`report` describes one decision, for the player who acts there. `values` returns the EV and equity of every hand at the start of the spot for **both** players, which is what calibration needs. Both players' EVs add up to the pot at any point of a solve.
+`report` describes one step of the hand: both ranges, and for a decision the strategy, EV and equity of every hand of the player who acts. When no more betting is possible, it gives the part of the pot each player wins. `values` returns the EV and equity of every hand at the start of the spot for **both** players, which is what calibration needs. Both players' EVs add up to the pot at any point of a solve.
 
 ## Push/fold and ICM
 
@@ -101,7 +125,7 @@ At 10 bb with no antes, the solver gives the well-known equilibrium: the small b
 
 [`src/engine/table.js`](../src/engine/table.js) · [`tools/table-solver.mjs`](../tools/table-solver.mjs) · [`tools/build_table.mjs`](../tools/build_table.mjs)
 
-The main view of the Preflop page covers all six seats. It has 16,137 decisions, so it is solved in advance and the page only looks up the answer.
+Before the flop, the Solver page covers all six seats. It has 16,137 decisions, so it is solved in advance and the page only looks up the answer.
 
 **The rules.** 100 bb each, no antes, no limping. The first raise is to 2.5 bb (3 bb from the small blind). A 3-bet is 3 times the raise in position and 4.5 times out of position, a 4-bet is 2.2 or 2.6 times, plus one more bet for every caller. After a 4-bet the only raise left is all-in. At most three players see a flop, but an all-in can always be called.
 
@@ -134,7 +158,7 @@ No published charts are used, and nothing was adjusted to match one.
 
 [`src/engine/preflop.js`](../src/engine/preflop.js)
 
-A full preflop-to-river solve needs every flop in memory at once: 1,755 strategically different flops, each a big tree. That's far too much for a browser, so *Advanced* on the Preflop page uses a model instead. Unlike the table, it works for any stack, sizes and opening range:
+A full preflop-to-river solve needs every flop in memory at once: 1,755 strategically different flops, each a big tree. That's far too much for a browser, so the big blind tool at the bottom of the Solver page uses a model instead. Unlike the table, it works for any stack, sizes and opening range:
 
 - The tree starts with an open. The big blind can fold, call, 3-bet or shove. Facing a 3-bet, the opener can fold, call, 4-bet or shove. Facing a 4-bet, the big blind can fold, call or shove. A raise to 60% of the stack or more is played as an all-in.
 - **All-ins** are scored with exact equity.
@@ -147,7 +171,7 @@ A full preflop-to-river solve needs every flop in memory at once: 1,755 strategi
 
 The model is solved with DCFR over the 169 classes, and the page reports how close it got for the model (in bb). That number says how well the *model* is solved, not how close the model is to real poker.
 
-**Open in the Postflop solver** takes a pot that reaches the flop and fills in the solver page: both ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out. It starts with one bet size and no raises, so a flop fits in the default memory limit, and you can change the flop and the sizes before solving.
+**Play the flop** takes a pot that reaches the flop to the top of the page, where the hand goes on like any other.
 
 ## Calibrating the big blind model
 
@@ -218,7 +242,7 @@ Big blind against a 2.5 bb button open, 100 bb deep, 3-bet to 11.5 bb, 4-bet to 
 
 ### Limits
 
-- **The bet sizes matter.** Flops are solved with 33% of the pot on the flop, 75% on the turn and 75% on the river, and no raises, so each fits in about 1.2 GB. Other sizes give other results. The sizes were chosen before any final result was seen.
+- **The bet sizes matter.** Flops are solved with 33% of the pot on the flop, 75% on the turn and 75% on the river, and no raises, so each fits in about 1.2 GB. Other sizes give other results. The sizes were chosen before any final result was seen. Hands on the Solver page do allow raises on the flop, which changes how often players bet much more than how much they win: on K♥7♦2♣ the big blind wins 2.25 bb instead of 2.18 bb.
 - **4-bet pots are not measured**, so big pairs may call a 3-bet more, and 4-bet less, than they should.
 - A solve stops when the players' *ranges* are accurate enough. Hands with a tiny weight can be less accurate than that.
 
@@ -236,7 +260,7 @@ Big blind against a 2.5 bb button open, 100 bb deep, 3-bet to 11.5 bb, 4-bet to 
 - Reads **PokerStars** and **GGPoker** text hand histories, cash and tournament. Everything happens in the browser and nothing is uploaded.
 - For each hand it works out positions, every action, the pot, rake and each player's result. The tests check that winnings minus losses equal the rake in every hand.
 - Stats (VPIP, PFR, 3-bet, fold to 3-bet, steal, c-bet, went to and won at showdown) are compared with your opening charts and the push/fold equilibrium to find leaks.
-- The replayer steps through a hand. For any heads-up flop, turn or river, the **Solve the flop / turn / river** buttons open the postflop solver with that pot, stack and board. It starts from ranges guessed from the preflop action, with your actual hand included.
+- The replayer steps through a hand. For any heads-up flop, turn or river, the **Solve the flop / turn / river** buttons open the Solver page with that pot, stack and board. It starts from ranges guessed from the preflop action, with your actual hand included.
 
 ## Data files
 

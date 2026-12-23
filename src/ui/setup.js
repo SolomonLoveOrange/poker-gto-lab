@@ -1,0 +1,161 @@
+// Below the hand on the solver page: set up any spot yourself, saved spots, and the solver settings.
+import { parseRange, parseCards, removeDead, classWeights } from '../engine/poker.js';
+import { parseSizes } from '../engine/postflop.js';
+import { $, $$, esc, miniGrid, cardHTML, editRange, pickCard, combosOf } from './common.js';
+import { local, listSpots, addSpot, deleteSpot } from '../storage.js';
+
+const BB_DEFEND = '22-99, A2s-AJs, K2s-KJs, Q5s-QJs, J7s+, T7s+, 97s+, 86s+, 75s+, 64s+, 54s, A2o-AJo, K9o-KJo, QTo+, JTo, T9o';
+const BTN_OPEN = '22+, A2s+, K2s+, Q4s+, J6s+, T6s+, 96s+, 85s+, 74s+, 64s+, 53s+, 43s, A2o+, K8o+, Q9o+, J9o+, T9o';
+// Bet sizes for flops: one per street, so a flop fits in memory (calibration uses the same ones). Without raises on the
+// flop both players bet it far too often, so they are on unless that needs too much memory.
+export const SIZES = { ob: '33 / 75 / 75', ib: '33 / 75 / 75', ai: false };
+export const RAISES = { none: ['No raises, faster but less like real poker', { rs: '', mr: 0 }], flop: ['Raises on the flop', { rs: '60 / / ', mr: 1 }], all: ['Raises on every street', { rs: '60', mr: 1 }] };
+
+// names: who acts first and last. ob, ib, rs: bet and raise sizes, in % of the pot. mr: most raises in one round. ai: always add all-in.
+export const EXAMPLES = [
+  { name: 'Flop · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c'], pot: 5.5, stack: 97.5, ...SIZES, ...RAISES.flop[1], oop: BB_DEFEND, ip: BTN_OPEN },
+  { name: 'Turn · BTN vs BB after a flop bet and call', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s'], pot: 11, stack: 89, ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: true,
+    oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, 98o, 97o, 87o, 76o',
+    ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
+  { name: 'River · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s', '9h'], pot: 11, stack: 89, ob: '33, 75', ib: '33, 75, 150', rs: '60', mr: 1, ai: true,
+    oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, A2s:0.5, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, Q9o, J9o, T9o, 98o, 97o, 87o, 76o, 65o',
+    ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
+  { name: 'River · 3-bet pot, SB vs BTN', names: ['SB', 'BTN'], board: ['Ad', 'Tc', '6s', '3h', '3c'], pot: 36, stack: 82, ob: '33, 75, 125', ib: '50, 100', rs: '50', mr: 1, ai: false,
+    oop: 'AA:0.5, KK, QQ, JJ, AKs, AKo, AQs, AJs, ATs, A5s, A4s, KQs, KJs, QJs, JTs, T9s, 98s:0.5, 66:0.3', ip: 'TT, 99, 88, 77, 66, AQs, AQo, AJs, AJo:0.5, ATs, KQs, KJs, QJs, JTs, T9s, 98s, 87s' },
+  { name: 'Toy · nuts-or-air vs bluff-catcher', board: ['Ts', '8d', '4c', '3h', '2s'], pot: 10, stack: 10, ob: '100', ib: '', rs: '', mr: 0, ai: false, oop: '65, AQ', ip: 'KK' },
+];
+const CORES = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4) - 1));
+const DEFAULT_SET = { target: 0.5, maxSeconds: 120, memLimit: 2000, threads: CORES };
+let S = null, settings = { ...DEFAULT_SET, ...local.get('solverSettings', {}) }, estTimer = null, client = null, play = null;
+const listeners = [];
+
+// { target (% of pot), maxSeconds, memLimit (MB), threads }
+export const solverSettings = () => ({ ...settings, threads: Math.max(1, Math.min(settings.threads || 1, CORES)) });
+export const onSettings = fn => listeners.push(fn);
+export const solverInputs = () => (S ? { ...S, ...formValues() } : null);
+export const gb = bytes => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / 1e6)) + ' MB');
+// Rough solve time, from a typical desktop. speed corrects it once this computer has solved something.
+const ITERATIONS = { 2: 35, 1: 50, 0.5: 70, 0.3: 95, 0.1: 200 };
+export function solveSeconds(bytes, target, speed = 1) {
+  const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31;
+  return (3 + (ITERATIONS[target] || 50) * bytes / 1e9 * 4.7 / eff) * speed;
+}
+
+// A spot as shown on the page -> what the solver needs. Throws a readable error if something is missing.
+export function spotJob(p) {
+  const cards = []; for (const c of p.board) { if (!c) break; cards.push(c); }
+  if (cards.length < 3) throw new Error('Pick at least the three flop cards.');
+  if (!(p.pot > 0)) throw new Error('Pot must be more than 0.');
+  if (!(p.stack >= 0)) throw new Error('Stack must be 0 or more.');
+  const board = parseCards(cards.join('')), bet = p.stack > 0;
+  const cfg = { board, pot: p.pot, stack: p.stack, oopBets: bet ? parseSizes(p.ob) : [], ipBets: bet ? parseSizes(p.ib) : [], raises: parseSizes(p.rs), maxRaises: p.mr, addAllIn: !!p.ai && bet, allInAt: 0.67 };
+  const weights = [parseRange(p.oop), parseRange(p.ip)];
+  if (weights.some(w => !removeDead(w, board).some(x => x > 0))) throw new Error('Each range needs at least one hand that fits this board.');
+  return { cfg, weights };
+}
+
+// solver: the page's SolverClient. onPlay(spot): solve this spot and show it as a hand.
+export function initSetup({ solver, onPlay, restore }) {
+  client = solver; play = onPlay;
+  $('#svExample').innerHTML = '<option value="">Load an example…</option>' + EXAMPLES.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('');
+  $('#svExample').onchange = e => { const p = EXAMPLES[+e.target.value]; e.target.value = ''; if (p) { fill(p); submit(); } };
+  $('#svOOP').onclick = () => editRange('Range of the player who acts first', S.oop, t => { S.oop = t; renderRanges(); });
+  $('#svIP').onclick = () => editRange('Range of the player who acts last', S.ip, t => { S.ip = t; renderRanges(); });
+  $('#svForm').addEventListener('submit', e => { e.preventDefault(); submit(); });
+  $('#svForm').addEventListener('input', () => queueEstimate());
+  $('#svSave').onclick = saveForm;
+  $('#svThreads').innerHTML = Array.from({ length: CORES }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  const menus = { target: '#svAcc', maxSeconds: '#svTime', memLimit: '#svMem', threads: '#svThreads' }, now = solverSettings();
+  for (const [key, id] of Object.entries(menus)) {
+    $(id).value = now[key]; if (!$(id).value) $(id).value = DEFAULT_SET[key];          // a saved value the menu no longer has
+    $(id).onchange = () => { settings = Object.fromEntries(Object.entries(menus).map(([k, m]) => [k, +$(m).value])); local.set('solverSettings', settings); queueEstimate(); listeners.forEach(fn => fn()); };
+  }
+  fill(restore || local.get('solverInputs3', null) || EXAMPLES[2]);
+  $('#svOwn').ontoggle = () => { if ($('#svOwn').open) queueEstimate(); };
+  refreshSaved();
+}
+// Solves what the form says. Returns false (with a message in the form) if the spot is not complete.
+export function submit() {
+  const err = $('#svErr'), spot = { ...S, ...formValues() }; err.textContent = '';
+  try { spotJob(spot); } catch (e) { err.textContent = e.message; return false; }
+  local.set('solverInputs3', spot);
+  play(spot);
+  return true;
+}
+export function fill(p) {
+  S = { board: [...p.board, null, null, null, null, null].slice(0, 5), oop: p.oop, ip: p.ip, names: p.names || null };
+  $('#svPot').value = p.pot; $('#svStack').value = p.stack; $('#svOB').value = p.ob; $('#svIB').value = p.ib;
+  $('#svRS').value = p.rs; $('#svMR').value = p.mr; $('#svAI').checked = !!p.ai; $('#svErr').textContent = '';
+  renderBoard(); renderRanges(); queueEstimate();
+}
+// Puts a spot in the form and shows the form, so it can be changed or saved
+export function openForm(spot) { fill(spot); $('#svOwn').open = true; $('#svOwn').scrollIntoView({ block: 'start' }); }
+function formValues() {
+  return { pot: +$('#svPot').value, stack: +$('#svStack').value, ob: $('#svOB').value, ib: $('#svIB').value, rs: $('#svRS').value, mr: +$('#svMR').value, ai: $('#svAI').checked };
+}
+const boardCards = () => { const b = []; for (const c of S.board) { if (!c) break; b.push(c); } return b; };
+
+function renderBoard() {
+  const el = $('#svBoard');
+  el.innerHTML = [0, 1, 2, 3, 4].map(i => `<button type="button" class="slot${i > 2 ? ' opt' : ''}" data-i="${i}" aria-label="${['Flop card 1', 'Flop card 2', 'Flop card 3', 'Turn', 'River'][i]}">${S.board[i] ? cardHTML(S.board[i]) : i > 2 ? '<small>' + (i === 3 ? 'Turn' : 'River') + '</small>' : '+'}</button>`).join('');
+  $$('.slot', el).forEach(b => b.onclick = () => {
+    const i = +b.dataset.i;
+    pickCard(b, S.board.filter((c, k) => c && k !== i), c => {
+      S.board[i] = c || null;
+      if (!c) for (let k = i + 1; k < 5; k++) S.board[k] = null;
+      renderBoard(); renderRanges(); queueEstimate();
+      const next = S.board.findIndex(x => !x);
+      if (c && next >= 0 && next < 3) $(`.slot[data-i="${next}"]`, el).click();
+    });
+  });
+  const n = boardCards().length;
+  $('#svStreet').textContent = n >= 3 ? ['Starts on the flop', 'Starts on the turn', 'Starts on the river'][n - 3] : 'Pick at least the flop';
+}
+function renderRanges() {
+  let dead = [];
+  try { dead = parseCards(boardCards().join('')); } catch { /* shown on solve */ }
+  for (const [id, label, txt, k] of [['svOOP', 'Acts first', S.oop, 0], ['svIP', 'Acts last', S.ip, 1]]) {
+    const el = $('#' + id);
+    let cw, n = 0;
+    try { const w = parseRange(txt); cw = classWeights(w); n = removeDead(w, dead).reduce((a, b) => a + b, 0); } catch { cw = new Float64Array(169); }
+    el.innerHTML = `<div class="mg"></div><div><b>${label}${S.names ? ` · ${esc(S.names[k])}` : ''}</b><span>${n.toFixed(0)} combos · ${(combosOf(cw) / 13.26).toFixed(0)}% of hands</span></div><span class="mute small">Edit</span>`;
+    miniGrid($('.mg', el), cw);
+  }
+}
+function queueEstimate() {
+  clearTimeout(estTimer);
+  if (!$('#svOwn').open) return;                                         // nobody sees it, and the solver may be busy
+  estTimer = setTimeout(async () => {
+    const el = $('#svEst');
+    try {
+      const { cfg, weights } = spotJob({ ...S, ...formValues() }), e = await client.estimate(cfg, weights), over = e.bytes > settings.memLimit * 1e6;
+      el.innerHTML = `Needs about <b class="${over ? 'neg' : ''}">${gb(e.bytes)}</b> of memory${over ? `, over your ${gb(settings.memLimit * 1e6)} limit` : ''}`;
+    } catch (err) { el.textContent = err.message; }
+  }, 250);
+}
+
+// ---------------- saved spots ----------------
+async function refreshSaved() {
+  const { where, spots } = await listSpots();
+  const ul = $('#svSaved');
+  ul.innerHTML = spots.length ? spots.map(s => `<li><button type="button" class="load" data-id="${esc(s.id)}">${esc(s.name || 'Spot')}<small>${esc((s.board || []).filter(Boolean).join(' '))} · pot ${esc(s.pot)}bb</small></button><button type="button" class="del" data-del="${esc(s.id)}" aria-label="Delete ${esc(s.name || 'spot')}">✕</button></li>`).join('')
+    : `<li class="mute small">No saved spots yet${where === 'browser' ? ' (kept in this browser)' : ''}.</li>`;
+  $$('[data-id]', ul).forEach(b => b.onclick = () => { const s = spots.find(x => x.id === b.dataset.id); if (s) { fill(s); submit(); } });
+  $$('[data-del]', ul).forEach(b => b.onclick = async () => { b.disabled = true; await deleteSpot(b.dataset.del); refreshSaved(); });
+}
+function saveForm() {
+  if ($('#svName')) return;
+  const def = `${boardCards().join('')} · ${$('#svPot').value}bb`;
+  $('#svSave').parentElement.insertAdjacentHTML('afterend', `<div class="row" id="svNameRow" style="margin-top:8px"><input id="svName" maxlength="60" value="${esc(def)}" aria-label="Spot name" style="flex:1"><button type="button" class="primary sm" id="svNameOk">Save</button><button type="button" class="ghost sm" id="svNameNo">Cancel</button></div>`);
+  const inp = $('#svName'); inp.select();
+  const done = () => $('#svNameRow')?.remove();
+  $('#svNameNo').onclick = done;
+  const ok = async () => {
+    $('#svNameOk').disabled = true;
+    try { await addSpot({ name: inp.value.trim() || def, oop: S.oop, ip: S.ip, ...(S.names && { names: S.names }), board: boardCards(), ...formValues() }); done(); refreshSaved(); }
+    catch (e) { $('#svErr').textContent = e.message; done(); }
+  };
+  $('#svNameOk').onclick = ok;
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } if (e.key === 'Escape') done(); };
+}
+export { listSpots };

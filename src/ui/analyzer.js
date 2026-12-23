@@ -3,6 +3,7 @@ import { splitHands, parseHand, heroFacts, aggregate, STAT_DEFS, anonymise } fro
 import { solvePushFold, ready } from '../engine/pushfold.js';
 import { chartFor, chartWeights, chartText, onChartsChange } from '../open-charts.js';
 import { openSpot } from './solver.js';
+import { RAISES, SIZES } from './setup.js';
 import { CLASS_NAMES } from '../engine/poker.js';
 import { $, $$, esc, pct, cardHTML } from './common.js';
 import { mountReplayer } from './replayer.js';
@@ -176,7 +177,7 @@ function replay() {
   const f = last.facts.find(x => x.hand.id === selected);
   const box = $('#rpBox');
   if (!f) { box.innerHTML = '<p class="mute">Pick a hand.</p>'; return; }
-  mountReplayer(box, f.hand, { onSolve: (h, ss) => openSpot(spotFromHand(h, ss), true), onAsk: coachOK && (h => {
+  mountReplayer(box, f.hand, { onSolve: (h, ss) => openSpot(spotFromHand(h, ss)), onAsk: coachOK && (h => {
     tab('coach');
     $('#coachQ').value = `What should I have done in this hand?\n\n${anonymise(h)}`;
     $('#coachQ').focus();
@@ -250,7 +251,7 @@ const R = {
   any: '22+, A2s+, K2s+, Q2s+, J2s+, T2s+, 92s+, 82s+, 72s+, 62s+, 52s+, 42s+, 32s, A2o+, K2o+, Q2o+, J2o+, T2o+, 92o+, 82o+, 72o+, 62o+, 52o+, 42o+, 32o',
 };
 const STREET_SIZES = {
-  flop: { ob: '33', ib: '33', rs: '', mr: 0, ai: false },
+  flop: { ...SIZES, ...RAISES.flop[1] },
   turn: { ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: false },
   river: { ob: '33, 75', ib: '33, 75', rs: '60', mr: 1, ai: true },
 };
@@ -267,7 +268,7 @@ function spotFromHand(h, ss) {
     else r = h.pos[name] === 'BB' ? R.bbDefend : R.flat;
     return name === h.hero ? `${r}, ${h.heroCards.join('')}` : r;
   };
-  const stack = Math.max(0, Math.min(ss.stack[a], ss.stack[b]));
+  const stack = Math.max(0, Math.min(ss.stack[a], ss.stack[b])), wide = !aggr && ss.street === 'flop'; // nobody raised: both can have anything, and raises would need too much memory
   return { name: `Hand ${h.id} · ${ss.street}`, board: ss.board, pot: Math.round(ss.pot * 10) / 10, stack: Math.round(stack * 10) / 10,
-    oop: rangeFor(oop), ip: rangeFor(ip), ...STREET_SIZES[ss.street] };
+    oop: rangeFor(oop), ip: rangeFor(ip), names: [h.pos[oop], h.pos[ip]], ...STREET_SIZES[ss.street], ...(wide && RAISES.none[1]) };
 }

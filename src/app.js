@@ -2,21 +2,21 @@
 import { CLASS_SIZE } from './engine/poker.js';
 import { setEquityTable, equity, solvePushFold } from './engine/pushfold.js';
 import { $, $$, esc, cardHTML, miniGrid, setHandOrder, setRangePresets, pct } from './ui/common.js';
-import { initSolver, solverInputs, openSpot, listSpots } from './ui/solver.js';
+import { initSolver, openSpot } from './ui/solver.js';
+import { listSpots, solverInputs } from './ui/setup.js';
 import { initPushFold, pushfoldState } from './ui/pushfold.js';
 import { initTrainer, trainerScore } from './ui/trainer.js';
 import { initCharts } from './ui/charts.js';
 import { initAnalyzer } from './ui/analyzer.js';
 import { initPreflop } from './ui/preflop.js';
-import { initTable } from './ui/table.js';
 import { initEquity } from './ui/equity.js';
 import { initPractice } from './ui/practice.js';
 import { RFI_POSITIONS, chartText, chartWeights, syncCharts } from './open-charts.js';
 
-const VIEWS = ['home', 'preflop', 'solver', 'practice', 'pushfold', 'equity', 'trainer', 'charts', 'review'];
+const VIEWS = ['home', 'solver', 'practice', 'pushfold', 'equity', 'trainer', 'charts', 'review'];
 function route() {
   let v = location.hash.slice(1);
-  if (v === 'analyzer') v = 'review';
+  v = { analyzer: 'review', preflop: 'solver' }[v] || v;                 // names from older versions
   if (!VIEWS.includes(v)) v = 'home';
   for (const id of VIEWS) $('#v-' + id).hidden = id !== v;
   $$('.nav a').forEach(a => { if (a.getAttribute('href') === '#' + v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -26,8 +26,7 @@ function route() {
 addEventListener('hashchange', route);
 
 const TOOLS = [
-  { id: 'solver', title: 'Postflop solver', text: 'Solve any flop, turn or river spot and see how every hand should play.' },
-  { id: 'preflop', title: 'Preflop', text: 'Go round the table seat by seat and see how every hand should play.' },
+  { id: 'solver', title: 'Solver', text: 'Play a hand from the first decision to the river and see how every hand should play.' },
   { id: 'practice', title: 'Practice', text: 'Play spots against the solver and see the EV cost of each decision.' },
   { id: 'pushfold', title: 'Push/fold', text: 'Short-stack shove and call ranges, with ICM for tournaments.' },
   { id: 'equity', title: 'Equity', text: 'Hand or range against hand or range on any board.' },
@@ -39,7 +38,6 @@ let eqReady = false;
 async function renderHome() {
   $('#homeTools').innerHTML = TOOLS.map(t => `<a class="tool" href="#${t.id}"><div class="art" data-art="${t.id}"></div><div><h2>${t.title}</h2><p>${t.text}</p></div></a>`).join('');
   $('[data-art="solver"]').innerHTML = ['Kh', '7d', '2c'].map(c => cardHTML(c, 'sm')).join('');
-  $('[data-art="preflop"]').innerHTML = cardHTML('Qs', 'sm') + cardHTML('Js', 'sm') + '<span style="margin-left:6px;font-weight:800;color:var(--accent)">3B</span>';
   $('[data-art="practice"]').innerHTML = '<span style="font-size:30px;font-weight:800;color:var(--accent)">0.12</span><span class="mute small" style="display:block">bb lost</span>';
   $('[data-art="equity"]').innerHTML = '<div class="stackbar" style="height:14px;width:90px"><span style="width:64%;background:var(--accent)"></span><span style="width:36%;background:var(--fold)"></span></div><span class="mute small">64% vs 36%</span>';
   $('[data-art="trainer"]').innerHTML = cardHTML('As', 'sm') + cardHTML('Kh', 'sm');
@@ -62,7 +60,6 @@ function boot(data = {}) {
   initAnalyzer();
   initEquity();
   initPractice();
-  initTable();
   window.claude?.hot?.snapshot?.(() => ({ sv: solverInputs(), pf: eqReady ? pushfoldState() : data.pf }));
   fetch('data/equity169.json').then(r => r.json()).then(flat => {
     setEquityTable(flat);

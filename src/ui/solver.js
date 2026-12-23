@@ -1,290 +1,340 @@
-// Postflop solver page: set up a spot, solve it in the background, and browse the strategy tree.
-import { parseRange, parseCards, parseCard, cardStr, CLASS_NAMES, CLASS_SIZE, removeDead, classWeights, CATEGORY, categoryOf, evalHand } from '../engine/poker.js';
+// The solver page: one hand, decision by decision, from the first player before the flop to the river.
+// Before the flop the answers come from data/table6.bin (engine/table.js), so nothing is solved. Once two players see
+// a flop, that flop is solved to the river in the background, and every later step only looks up its result.
+import { CATEGORY, CLASS_NAMES, CLASS_SIZE, categoryOf, classWeights, evalHand, parseCard, parseRange } from '../engine/poker.js';
+import { SEATS, buildTable, chance, decodeTable, flopSpot, rangesAt } from '../engine/table.js';
 import { SolverClient } from '../solver/client.js';
-import { $, $$, esc, pct, num, drawGrid, miniGrid, actionColors, cardHTML, editRange, pickCard, combosOf } from './common.js';
-import { local, listSpots, addSpot, deleteSpot } from '../storage.js';
+import { $, $$, actionColors, cardHTML, combosOf, drawGrid, esc, num, pct } from './common.js';
+import { RAISES, SIZES, fill, gb, initSetup, onSettings, openForm, solveSeconds, solverSettings, spotJob, submit } from './setup.js';
+import { local } from '../storage.js';
 
-const BB_DEFEND = '22-99, A2s-AJs, K2s-KJs, Q5s-QJs, J7s+, T7s+, 97s+, 86s+, 75s+, 64s+, 54s, A2o-AJo, K9o-KJo, QTo+, JTo, T9o';
-const BTN_OPEN = '22+, A2s+, K2s+, Q4s+, J6s+, T6s+, 96s+, 85s+, 74s+, 64s+, 53s+, 43s, A2o+, K8o+, Q9o+, J9o+, T9o';
-export const EXAMPLES = [
-  { name: 'Flop · BTN vs BB single-raised pot', board: ['Kh', '7d', '2c'], pot: 5.5, stack: 97.5, ob: '33', ib: '33', rs: '', mr: 0, ai: false, oop: BB_DEFEND, ip: BTN_OPEN },
-  { name: 'Turn · BTN vs BB after a flop bet and call', board: ['Kh', '7d', '2c', '5s'], pot: 11, stack: 89, ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: true,
-    oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, 98o, 97o, 87o, 76o',
-    ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
-  { name: 'River · BTN vs BB single-raised pot', board: ['Kh', '7d', '2c', '5s', '9h'], pot: 11, stack: 89, ob: '33, 75', ib: '33, 75, 150', rs: '60', mr: 1, ai: true,
-    oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, A2s:0.5, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, Q9o, J9o, T9o, 98o, 97o, 87o, 76o, 65o',
-    ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
-  { name: 'River · 3-bet pot, SB vs BTN', board: ['Ad', 'Tc', '6s', '3h', '3c'], pot: 36, stack: 82, ob: '33, 75, 125', ib: '50, 100', rs: '50', mr: 1, ai: false,
-    oop: 'AA:0.5, KK, QQ, JJ, AKs, AKo, AQs, AJs, ATs, A5s, A4s, KQs, KJs, QJs, JTs, T9s, 98s:0.5, 66:0.3', ip: 'TT, 99, 88, 77, 66, AQs, AQo, AJs, AJo:0.5, ATs, KQs, KJs, QJs, JTs, T9s, 98s, 87s' },
-  { name: 'Toy · nuts-or-air vs bluff-catcher', board: ['Ts', '8d', '4c', '3h', '2s'], pot: 10, stack: 10, ob: '100', ib: '', rs: '', mr: 0, ai: false, oop: '65, AQ', ip: 'KK' },
-];
-const CORES = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4) - 1));
-const DEFAULT_SET = { target: 0.5, maxSeconds: 120, memLimit: 2000, threads: CORES };
+const RARE = 0.005;                                      // an action taken less often than this is called rare
+const STREETS = ['flop', 'turn', 'river'], SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' }, cap = s => s[0].toUpperCase() + s.slice(1);
+
 const client = new SolverClient();
+let table = null, loading = null;
+// The hand so far. Each step is one of:
+//   { k: 'start', spot }              a spot that was set up by hand; only ever first, and it replaces everything before the flop
+//   { k: 'pre', n, a }                before the flop: action a at table node n
+//   { k: 'flop', cards, raises }
+//   { k: 'act', a, p, label, ... }    after the flop: action a by player p (0 acts first, 1 acts last)
+//   { k: 'card', c, card }            the turn or river
+let steps = [], pinned = null, hover = null, view = 'strategy', picked = [], lastFlop = null;
+let rep = null, seq = 0;                                 // the solver's report on the current step. Only the newest request is drawn.
+let running = null, solved = null, failed = null, held = 0; // running, solved and failed belong to one spot each: { key, ... }
 
-let S = null, settings = { ...DEFAULT_SET, ...local.get('solverSettings', {}) };
-let path = [], crumbs = [], view = 'strategy', pinned = null, hoverCls = null, running = false, rep = null, solved = null, estTimer = null, held = 0;
-
-// For other pages that solve: the memory limit (MB) and threads chosen here, and what this page is using
-export const solverSettings = () => ({ memLimit: settings.memLimit, threads: Math.max(1, Math.min(settings.threads || 1, CORES)) });
-export const solverUse = () => ({ busy: running, bytes: held });
-export const solverInputs = () => (S ? { ...S, ...formValues() } : null);
+export const solverUse = () => ({ busy: !!running, bytes: held });
+// Shows a spot from another page (home, hand review)
+export function openSpot(s) { fill(s); location.hash = '#solver'; if (!submit()) $('#svOwn').open = true; }
+// Plays a two-player pot from its flop: { pot, stack, oop, ip, names }
+export function playPot(spot) { go([{ k: 'start', spot: { ...spot, board: [] } }]); scrollTo(0, 0); }
 
 export function initSolver(restore) {
-  $('#svExample').innerHTML = '<option value="">Load an example…</option>' + EXAMPLES.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('');
-  $('#svExample').onchange = e => { const p = EXAMPLES[+e.target.value]; e.target.value = ''; if (p) { fill(p); solve(); } };
-  $('#svOOP').onclick = () => editRange('Out-of-position range', S.oop, t => { S.oop = t; renderRanges(); });
-  $('#svIP').onclick = () => editRange('In-position range', S.ip, t => { S.ip = t; renderRanges(); });
-  $('#svForm').addEventListener('submit', e => { e.preventDefault(); solve(); });
-  $('#svForm').addEventListener('input', () => queueEstimate());
-  $('#svStop').onclick = () => client.stop();
-  $$('#v-solver .seg button').forEach(b => b.onclick = () => { view = b.dataset.view; $$('#v-solver .seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
-  $('#svSave').onclick = saveForm;
-  $('#svThreads').innerHTML = Array.from({ length: Math.max(CORES, 1) }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
-  $('#svAcc').value = settings.target; $('#svTime').value = settings.maxSeconds; $('#svMem').value = settings.memLimit;
-  $('#svThreads').value = Math.min(settings.threads, CORES);
-  for (const id of ['svAcc', 'svTime', 'svMem', 'svThreads']) $('#' + id).onchange = () => { readSettings(); queueEstimate(); };
-  fill(restore || local.get('solverInputs3', null) || EXAMPLES[2]);
-  refreshSaved();
-  if (S.board.filter(Boolean).length === 5) solve(); else queueEstimate();
+  $('#hdNew').onclick = () => go([]);
+  $('#hdBack').onclick = () => go(steps.slice(0, -1));
+  $$('#hdView button').forEach(b => b.onclick = () => { view = b.dataset.view; draw(); });
+  const adv = $('#pfAdvanced'); adv.open = local.get('preflopAdvanced', false); adv.ontoggle = () => local.set('preflopAdvanced', adv.open);
+  initSetup({ solver: client, restore, onPlay: spot => { if (solved?.expl > solverSettings().target) solved = null; failed = null; go([{ k: 'start', spot }]); scrollTo(0, 0); } });
+  onSettings(() => { if ($('#hdRaises')) raisesMenu(potNow()); });                 // the memory limit decides which choices fit
+  const open = () => { if (['#solver', '#preflop'].includes(location.hash)) load(); };
+  addEventListener('hashchange', open); open();
 }
-function readSettings() {
-  settings = { target: +$('#svAcc').value, maxSeconds: +$('#svTime').value, memLimit: +$('#svMem').value, threads: +$('#svThreads').value };
-  local.set('solverSettings', settings);
+async function load() {
+  if (table) return;
+  try { await (loading ??= fetchTable()); if (!steps.length) render(); }
+  catch (e) { loading = null; if (!steps.length) $('#hdWho').textContent = `The preflop ranges could not be loaded. ${e.message}`; }
 }
-
-export function fill(p) {
-  S = { board: [...p.board, null, null, null, null, null].slice(0, 5), oop: p.oop, ip: p.ip };
-  $('#svPot').value = p.pot; $('#svStack').value = p.stack; $('#svOB').value = p.ob; $('#svIB').value = p.ib;
-  $('#svRS').value = p.rs; $('#svMR').value = p.mr; $('#svAI').checked = !!p.ai;
-  renderBoard(); renderRanges(); queueEstimate();
-}
-function formValues() {
-  return { pot: +$('#svPot').value, stack: +$('#svStack').value, ob: $('#svOB').value, ib: $('#svIB').value, rs: $('#svRS').value, mr: +$('#svMR').value, ai: $('#svAI').checked };
-}
-const sizes = s => s.split(/[,\s]+/).filter(Boolean).map(Number).filter(x => x > 0 && x <= 1000);
-const boardCards = () => { const b = []; for (const c of S.board) { if (!c) break; b.push(c); } return b; };
-
-function renderBoard() {
-  const el = $('#svBoard');
-  el.innerHTML = [0, 1, 2, 3, 4].map(i => `<button type="button" class="slot${i > 2 ? ' opt' : ''}" data-i="${i}" aria-label="${['Flop card 1', 'Flop card 2', 'Flop card 3', 'Turn', 'River'][i]}">${S.board[i] ? cardHTML(S.board[i]) : i > 2 ? '<small>' + (i === 3 ? 'Turn' : 'River') + '</small>' : '+'}</button>`).join('');
-  $$('.slot', el).forEach(b => b.onclick = () => {
-    const i = +b.dataset.i;
-    pickCard(b, S.board.filter((c, k) => c && k !== i), c => {
-      S.board[i] = c || null;
-      if (!c) for (let k = i + 1; k < 5; k++) S.board[k] = null;
-      renderBoard(); renderRanges(); queueEstimate();
-      const next = S.board.findIndex(x => !x);
-      if (c && next >= 0 && next < 3) $(`.slot[data-i="${next}"]`, el).click();
-    });
-  });
-  const n = boardCards().length;
-  $('#svStreet').textContent = n >= 3 ? ['Flop spot', 'Turn spot', 'River spot'][n - 3] : 'Pick at least the flop';
-}
-function renderRanges() {
-  let dead = [];
-  try { dead = parseCards(boardCards().join('')); } catch { /* shown on solve */ }
-  for (const [id, label, txt] of [['svOOP', 'OOP range', S.oop], ['svIP', 'IP range', S.ip]]) {
-    const el = $('#' + id);
-    let cw, n = 0;
-    try { const w = parseRange(txt); cw = classWeights(w); n = removeDead(w, dead).reduce((a, b) => a + b, 0); } catch { cw = new Float64Array(169); }
-    el.innerHTML = `<div class="mg"></div><div><b>${label}</b><span>${n.toFixed(0)} combos · ${(combosOf(cw) / 13.26).toFixed(0)}%</span></div><span class="mute small">Edit</span>`;
-    miniGrid($('.mg', el), cw);
-  }
-}
-function spotConfig() {
-  const F = formValues(), b = boardCards();
-  if (b.length < 3) throw new Error('Pick at least the three flop cards.');
-  if (!(F.pot > 0)) throw new Error('Pot must be more than 0.');
-  if (!(F.stack >= 0)) throw new Error('Stack must be 0 or more.');
-  const board = parseCards(b.join(''));
-  const cfg = { board, pot: F.pot, stack: F.stack, oopBets: F.stack > 0 ? sizes(F.ob) : [], ipBets: F.stack > 0 ? sizes(F.ib) : [], raises: sizes(F.rs), maxRaises: F.mr, addAllIn: F.ai && F.stack > 0, allInAt: 0.67 };
-  const weights = [parseRange(S.oop), parseRange(S.ip)];
-  if (!removeDead(weights[0], board).some(x => x > 0) || !removeDead(weights[1], board).some(x => x > 0)) throw new Error('Each range needs at least one hand that fits this board.');
-  return { cfg, weights, F };
-}
-function queueEstimate() {
-  clearTimeout(estTimer);
-  estTimer = setTimeout(async () => {
-    const el = $('#svEst');
-    try {
-      const { cfg, weights } = spotConfig();
-      const e = await client.estimate(cfg, weights);
-      const mb = e.bytes / 1e6, over = mb > settings.memLimit;
-      el.innerHTML = `${['Flop', 'Turn', 'River'][e.street]} spot · needs about <b class="${over ? 'neg' : ''}">${mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB'}</b>${e.stubs ? ` · ${settings.threads} thread${settings.threads > 1 ? 's' : ''}` : ''}${over ? ' · over your limit' : ''}`;
-    } catch (err) { el.textContent = err.message; }
-  }, 250);
+async function fetchTable() {
+  const r = await fetch('data/table6.bin'); if (!r.ok) throw new Error('Check your connection and reload the page.');
+  let bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  table = decodeTable(buildTable(), bytes);
 }
 
-// ---------------- saved spots ----------------
-async function refreshSaved() {
-  const { where, spots } = await listSpots();
-  const ul = $('#svSaved');
-  ul.innerHTML = spots.length ? spots.map(s => `<li><button type="button" class="load" data-id="${esc(s.id)}">${esc(s.name || 'Spot')}<small>${esc((s.board || []).filter(Boolean).join(' '))} · pot ${esc(s.pot)}bb</small></button><button type="button" class="del" data-del="${esc(s.id)}" aria-label="Delete ${esc(s.name || 'spot')}">✕</button></li>`).join('')
-    : `<li class="mute small">No saved spots yet${where === 'browser' ? ' (kept in this browser)' : ''}.</li>`;
-  $$('[data-id]', ul).forEach(b => b.onclick = () => { const s = spots.find(x => x.id === b.dataset.id); if (s) { fill(s); solve(); } });
-  $$('[data-del]', ul).forEach(b => b.onclick = async () => { b.disabled = true; await deleteSpot(b.dataset.del); refreshSaved(); });
+// ---------------- where the hand is ----------------
+const own = () => steps[0]?.k === 'start';
+const spotAtTable = () => { const s = steps.findLast(x => x.k === 'pre'); return s ? s.n.children[s.a] : table.root; };
+// The pot two players are playing after the flop, or null. seats: their seats at the table.
+function potNow() {
+  if (own()) return steps[0].spot;
+  const e = table && spotAtTable();
+  if (e?.type !== 'flop' || e.alive.length !== 2) return null;
+  if (e.spot === undefined) { const s = flopSpot(e); e.spot = s.oop && s.ip ? s : null; }
+  return e.spot;
 }
-function saveForm() {
-  if ($('#svName')) return;
-  const def = `${boardCards().join('')} · ${$('#svPot').value}bb`;
-  $('#svSave').parentElement.insertAdjacentHTML('afterend', `<div class="row" id="svNameRow" style="margin-top:8px"><input id="svName" maxlength="60" value="${esc(def)}" aria-label="Spot name" style="flex:1"><button type="button" class="primary sm" id="svNameOk">Save</button><button type="button" class="ghost sm" id="svNameNo">Cancel</button></div>`);
-  const inp = $('#svName'); inp.select();
-  const done = () => $('#svNameRow')?.remove();
-  $('#svNameNo').onclick = done;
-  const ok = async () => {
-    $('#svNameOk').disabled = true;
-    try { await addSpot({ name: inp.value.trim() || def, board: boardCards(), oop: S.oop, ip: S.ip, ...formValues() }); done(); refreshSaved(); }
-    catch (e) { $('#svErr').textContent = e.message; done(); }
-  };
-  $('#svNameOk').onclick = ok;
-  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } if (e.key === 'Escape') done(); };
+const given = () => (own() ? steps[0].spot.board.filter(Boolean) : []);           // cards a spot was set up with
+const board = () => [...given(), ...steps.flatMap(s => (s.k === 'flop' ? s.cards : s.k === 'card' ? [s.card] : []))];
+const nameOf = (pot, p) => pot.names?.[p] ?? ['OOP', 'IP'][p];
+// The spot the solver works on: the pot, the cards it starts from and the bet sizes
+function fullSpot(pot, cards, raises) { return { ...(pot.ob == null && { ...SIZES, ...RAISES[raises][1] }), ...pot, board: cards }; }
+function solverSpot() {
+  const pot = potNow(), flop = steps.find(s => s.k === 'flop'), cards = given().length >= 3 ? given() : flop?.cards;
+  return pot && cards ? fullSpot(pot, cards, flop?.raises || 'none') : null;
+}
+const keyOf = s => JSON.stringify([s.board, s.pot, s.stack, s.oop, s.ip, s.ob, s.ib, s.rs, s.mr, s.ai]);
+
+function go(next) { steps = next; pinned = hover = null; picked = []; render(); }
+// Draws the current step. After the flop it first needs the spot solved, and then the solver's report on this step.
+async function render() {
+  const mine = ++seq, spot = solverSpot(), key = spot && keyOf(spot);
+  if (running && running.key !== key) { client.stop(); running = null; }          // the player went somewhere else
+  rep = null;
+  if (!spot) { draw(); return; }
+  if (solved?.key !== key) { if (!running && failed?.key !== key) solve(spot, key); draw(); return; }
+  $('#hdMain').inert = true;                                                       // no clicks on the old step while the new one loads
+  try { rep = await client.report(steps.filter(s => s.k === 'act' || s.k === 'card').map(s => (s.k === 'act' ? { a: s.a } : { c: s.c }))); }
+  catch (e) { if (mine === seq) { solved = null; failed = { key, message: e.message }; draw(); } return; }
+  if (mine === seq) draw();
 }
 
 // ---------------- solving ----------------
-export async function solve() {
-  if (running) return;
-  const err = $('#svErr'); err.textContent = '';
-  let spot;
-  try { spot = spotConfig(); } catch (e) { err.textContent = e.message; return; }
-  readSettings();
-  local.set('solverInputs3', { ...S, board: boardCards(), ...spot.F });
-  running = true;
-  $('#svGo').disabled = true; $('#svStop').hidden = false;
-  const status = $('#svStatus'), prog = $('#svProg');
-  prog.style.width = '0%'; status.textContent = 'Building the game tree…';
-  let start = null;
+async function solve(spot, key) {
+  const mine = running = { key }, set = solverSettings(); let first = null;
+  solved = failed = null;
   try {
-    const done = await client.solve(spot.cfg, spot.weights, { ...settings, maxIters: 5000 }, p => {
-      if (p.phase === 'build') { held = p.bytes; status.textContent = `Building the tree (${(p.bytes / 1e6).toFixed(0)} MB, ${p.threads} thread${p.threads > 1 ? 's' : ''})…`; return; }
+    const { cfg, weights } = spotJob(spot);
+    const done = await client.solve(cfg, weights, { ...set, maxIters: 5000 }, p => {
+      if (p.phase === 'build') held = p.bytes;
+      if (running !== mine) return;
       if (Number.isFinite(p.expl)) {
-        start ??= Math.max(p.expl, settings.target * 2);
-        const k = Math.min(1, Math.max(0, Math.log(start / p.expl) / Math.log(start / settings.target)));
-        const tk = Math.min(1, p.elapsed / settings.maxSeconds);
-        prog.style.width = Math.max(k, tk) * 100 + '%';
+        first ??= Math.max(p.expl, set.target * 2);
+        mine.part = Math.max(Math.min(1, Math.max(0, Math.log(first / p.expl) / Math.log(first / set.target))), Math.min(1, p.elapsed / set.maxSeconds));
       }
-      status.textContent = `Iteration ${p.t} · ${Number.isFinite(p.expl) ? p.expl.toFixed(2) + '% from perfect' : 'checking accuracy…'} · ${fmtTime(p.elapsed)}`;
+      mine.text = p.phase === 'build' ? `Getting ready (${gb(p.bytes)} of memory, ${p.threads} thread${p.threads > 1 ? 's' : ''})…` : `${Number.isFinite(p.expl) ? `${p.expl.toFixed(2)}% from perfect` : 'Working…'} · ${fmtTime(p.elapsed)}`;
+      drawProgress();
     });
-    prog.style.width = '100%';
-    status.textContent = `${done.stopped ? 'Stopped' : done.expl <= settings.target ? 'Solved' : 'Time limit reached'} · ${done.expl.toFixed(2)}% from perfect · ${done.t} iterations in ${fmtTime(done.elapsed)}`;
-    solved = { expl: done.expl, pot: spot.cfg.pot };
-    path = []; crumbs = []; pinned = null;
-    await show();
-  } catch (e) { held = 0; err.textContent = e.message; status.textContent = ''; } // a failed solve gives its memory back
-  finally { running = false; $('#svGo').disabled = false; $('#svStop').hidden = true; }
+    if (running !== mine) return;                                                  // stopped, because the player went somewhere else
+    solved = { key, expl: done.expl, stopped: done.stopped };
+    if (done.converged && spot.board.length === 3 && held > 4e8) local.set('solveSpeed', done.elapsed / solveSeconds(held, set.target));
+  } catch (e) {
+    if (running !== mine) return;
+    held = 0; failed = { key, message: e.message };                                // a failed solve gives its memory back
+  }
+  running = null; render();
 }
-const fmtTime = s => (s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
+const fmtTime = s => (s < 60 ? `${s.toFixed(0)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
+const speed = () => { const s = local.get('solveSpeed', 1); return s > 0.05 && s < 50 ? s : 1; };
+function drawProgress() {
+  if (!$('#hdProg')) return;
+  $('#hdProg').style.width = (running?.part || 0) * 100 + '%'; $('#hdStatus').textContent = running?.text || 'Getting ready…';
+}
 
-// ---------------- results ----------------
-// Each click asks the solver for a new node; only the newest answer is drawn, so fast clicks never
-// pair one node's strategy with another node's breadcrumbs.
-let showSeq = 0;
-async function show() {
-  const seq = ++showSeq;
-  $('#svWho').textContent = 'Loading…';
-  $('#svActs').inert = $('#svDeal').inert = true; // no clicks on the old node while the new one loads
-  let got;
-  try { got = await client.report(path); } catch (e) { if (seq === showSeq) $('#svErr').textContent = e.message; return; }
-  if (seq !== showSeq) return;
-  rep = got;
-  draw();
-}
+// ---------------- the top: seats, cards and the hand so far ----------------
 function draw() {
-  if (!rep) return;
-  $('#svActs').inert = $('#svDeal').inert = false;
-  const names = ['OOP', 'IP'];
-  $('#svCrumb').innerHTML = ['<button type="button" data-depth="0">Start</button>', ...crumbs.map((c, i) => `<span class="mute">›</span><button type="button" data-depth="${i + 1}">${c}</button>`)].join('');
-  $$('#svCrumb button').forEach(b => b.onclick = () => { const d = +b.dataset.depth; path = path.slice(0, d); crumbs = crumbs.slice(0, d); pinned = null; show(); });
-  $('#svBoardNow').innerHTML = rep.board.map(c => cardHTML(cardStr(c), 'sm')).join('');
-  if (rep.type === 'chance') return drawChance();
-  $('#svDeal').hidden = true; $('#svGridWrap').hidden = false;
-  const acts = rep.actions, cols = actionColors(acts);
-  const tot = acts.map(() => 0); let W = 0, evs = 0, eqs = 0, ew = 0;
-  for (const h of rep.hands) {
-    h.strat.forEach((x, a) => tot[a] += x * h.weight); W += h.weight;
-    if (Number.isFinite(h.ev)) { evs += h.ev * h.weight; eqs += h.equity * h.weight; ew += h.weight; }
-  }
-  const freq = tot.map(x => (W ? x / W : 0));
-  $('#svActs').innerHTML = acts.map((a, i) => `<button type="button" class="act" data-a="${i}" style="background:${cols[i]}" ${a.ends ? 'aria-disabled="true" title="Ends the hand"' : ''}>${esc(a.label)}<small>${pct(freq[i])}${a.ends ? '' : ' ›'}</small></button>`).join('');
-  $$('#svActs .act').forEach(b => b.onclick = () => {
-    const a = +b.dataset.a; if (acts[a].ends) return;
-    path = [...path, { a }]; crumbs = [...crumbs, `${names[rep.player]} ${esc(acts[a].label)}`]; pinned = null; show();
+  $('#hdMain').inert = false;
+  const pot = potNow(), node = own() || !table ? null : spotAtTable();
+  const now = rep?.type === 'player' ? rep.player : null;
+  drawSeats(pot, node, now); drawBoard(pot); drawCrumbs(pot);
+  const before = own() ? [] : steps.filter(s => s.k === 'pre');
+  $('#hdRare').hidden = !(before.some(s => mix(s.n, rangesAt(s.n)[s.n.player])[s.a] < RARE) || steps.some(s => s.k === 'act' && s.often < RARE));
+  const rough = solved && rep && solved.expl > solverSettings().target;
+  $('#hdRough').hidden = !rough;
+  if (rough) { $('#hdRough').innerHTML = `${solved.stopped ? 'You stopped early, so' : 'The time limit was reached, so'} these answers are ${solved.expl.toFixed(1)}% of the pot away from perfect play.${solved.stopped ? '' : ' For better ones, allow more time in Solver settings below.'} <button type="button" class="ghost sm">Solve again</button>`; $('#hdRough button').onclick = () => { solved = null; render(); }; }
+  if (!pot && !node) return;                                                       // the preflop ranges are still loading
+  if (node?.type === 'node') return drawDecision(tableDecision(node));
+  if (!pot) return drawTableEnd(node);
+  if (!solverSpot()) return dealFlop(pot);
+  if (failed) return drawFailed();
+  if (!rep) return drawSolving(pot);
+  if (rep.type === 'player') return drawDecision(solvedDecision(pot));
+  if (rep.type === 'chance' && !rep.allin) return dealNext(pot);
+  drawEnd(pot);
+}
+function drawSeats(pot, node, now) {
+  const seats = own() ? [0, 1] : SEATS.map((_, i) => i), at = p => (own() ? p : pot.seats[p]), end = !(now != null || node?.type === 'node');
+  const turn = now != null ? at(now) : node?.type === 'node' ? node.player : null, chips = own() ? [0, 0] : node ? [...node.c] : seats.map(() => 0);
+  if (rep) rep.contrib.forEach((x, p) => { chips[at(p)] += x; });
+  const next = node?.type === 'node' ? ahead(node) : {}, deal = steps.findLastIndex(s => s.k === 'flop' || s.k === 'card'); // actions of earlier streets are over
+  const lastOf = p => steps.findLastIndex(s => (s.k === 'pre' ? s.n.player : s.k === 'act' ? at(s.p) : -1) === p);
+  $('#hdSeats').className = `seats${own() ? ' two-seats' : ''}`;
+  $('#hdSeats').innerHTML = seats.map(p => {
+    const i = lastOf(p), s = steps[i], act = s && (s.k === 'pre' ? s.n.actions[s.a] : s), out = act?.kind === 'fold', shown = act && (out || i > deal);
+    const name = own() ? nameOf(pot, p) : SEATS[p], col = shown && p !== turn ? (s.k === 'pre' ? actionColors(s.n.actions)[s.a] : s.col) : 'transparent';
+    const say = p === turn ? 'Your choice' : shown ? act.label : own() ? ['Acts first', 'Acts last'][p] : !steps.length && p === 4 ? 'Small blind' : !steps.length && p === 5 ? 'Big blind' : 'Waiting';
+    const does = p === turn ? `${name} to act` : next[p] ? `Fold round to ${name}` : act ? `Go back to ${name}'s decision` : name;
+    return `<button type="button" class="seat${p === turn ? ' turn' : ''}${out ? ' out' : ''}" data-p="${p}" title="${esc(does)}" aria-label="${esc(does)}" ${p === turn ? 'aria-current="step"' : ''} ${p === turn || next[p] || act ? '' : 'disabled'}><b>${esc(name)}</b><span><i style="background:${col}"></i>${esc(say)}</span><small>${chips[p] ? num(chips[p], 1) + ' bb in' : '&nbsp;'}</small></button>`;
+  }).join('');
+  $$('.seat', $('#hdSeats')).forEach(b => b.onclick = () => {
+    const p = +b.dataset.p; if (next[p]) return go(next[p]);
+    const i = lastOf(p); if (i >= 0 && (end || p !== turn)) go(steps.slice(0, i));
   });
-  $('#svBar').innerHTML = freq.map((f, i) => `<span style="width:${f * 100}%;background:${cols[i]}"></span>`).join('');
-  $('#svWho').textContent = `${names[rep.player]} to act · ${W.toFixed(0)} combos`;
-  $('#svKpis').innerHTML = `<div>Range EV<b>${ew ? num(evs / ew) : '–'} bb</b></div><div>Range equity<b>${ew ? pct(eqs / ew) : '–'}</b></div><div>Pot now<b>${num(rep.pot, 1)} bb</b></div><div>Accuracy<b>${solved ? solved.expl.toFixed(2) + '%' : '–'}</b></div>`;
-  const cls = Array.from({ length: 169 }, () => ({ w: 0, s: acts.map(() => 0), ev: 0, eq: 0, n: 0, hands: [] }));
+}
+// Seats that act next if everyone folds until then: seat -> steps
+function ahead(x) {
+  const out = {}; let s = steps;
+  for (let n = x; n.type === 'node'; n = n.children[0]) { if (n !== x) out[n.player] ??= s; s = [...s, { k: 'pre', n, a: 0 }]; }
+  return out;
+}
+function drawBoard(pot) {
+  const el = $('#hdBoard'), cards = board(); el.hidden = !pot; if (!pot) return;
+  const total = pot.pot + (rep ? rep.contrib[0] + rep.contrib[1] : 0), left = pot.stack - (rep ? Math.max(...rep.contrib) : 0);
+  el.innerHTML = `<span class="felt">${[0, 1, 2, 3, 4].map(i => (cards[i] ? cardHTML(cards[i]) : '<span class="card none"></span>')).join('')}</span>
+    <span><b>Pot ${num(total, 1)} bb</b><span class="mute small" style="display:block">${left > 0.005 ? `${num(left, 1)} bb behind` : 'All-in'}</span></span>
+    ${rep ? '<button type="button" class="ghost sm" style="margin-left:auto">Edit or save this spot</button>' : ''}`;
+  const b = $('button', el); if (b) b.onclick = () => openForm({ ...solverSpot(), names: pot.names });
+}
+const chip = c => `<span class="cc s-${c[1]}">${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]]}</span>`;
+function drawCrumbs(pot) {
+  const el = $('#hdCrumb'), out = []; let n = 0;                                    // n: cards dealt so far
+  steps.forEach((s, i) => {
+    const button = (html, title = 'Go back to this decision', to = i) => `<button type="button" data-i="${to}" title="${title}">${html}</button>`;
+    if (s.k === 'pre') out.push(i ? '' : '<b>Preflop</b>', button(`${SEATS[s.n.player]} ${esc(s.n.actions[s.a].label)}`));
+    if (s.k === 'act') out.push(button(`${esc(nameOf(pot, s.p))} ${esc(s.label)}`));
+    const cards = s.k === 'start' ? given() : s.k === 'flop' ? s.cards : s.k === 'card' ? [s.card] : [];
+    if (s.k === 'start' && !cards.length) out.push(`<span class="mute">${esc([0, 1].map(p => nameOf(pot, p)).join(' vs '))}</span>`);
+    if (cards.length) { n += cards.length; out.push(`<b>${cap(STREETS[n - 3])}</b>`, s.k === 'start' ? button(cards.map(chip).join(''), 'Go to the first decision', 1) : button(cards.map(chip).join(''), 'Pick other cards')); }
+  });
+  el.innerHTML = out.join('') || '<span class="mute">Nobody has acted yet. Pick an action for UTG, or click a seat to fold round to it.</span>';
+  $$('button', el).forEach(b => b.onclick = () => go(steps.slice(0, +b.dataset.i)));
+  $('#hdBack').disabled = steps.length <= (own() ? 1 : 0); $('#hdNew').disabled = !steps.length;
+}
+
+// ---------------- a decision ----------------
+// Both kinds of decision are drawn from the same shape: { name, actions, often: [how often each is taken], info,
+// classes: 169 x { w: part of the hand in the range, p: [chance of each action], ev, eq, hands }, side, act(a) }
+const mix = (n, range) => { const w = combosOf(range); return n.actions.map((_, a) => (w ? range.reduce((s, x, h) => s + x * CLASS_SIZE[h] * chance(n, a, h), 0) / w : 0)); };
+function tableDecision(n) {
+  const name = SEATS[n.player], range = rangesAt(n)[n.player], total = combosOf(range), lost = total < 0.5;   // lost: nobody gets here, so show what every hand would do
+  const w = lost ? new Float64Array(169).fill(1) : range;
+  return { name, actions: n.actions, often: mix(n, w), classes: Array.from(w, (x, h) => ({ w: x, p: n.actions.map((_, a) => chance(n, a, h)) })), act: a => go([...steps, { k: 'pre', n, a }]),
+    info: `pot ${num(n.pot, 1)} bb${lost ? ' · showing every hand' : total < 1325 ? ` · ${name} has ${pct(total / 1326, total < 66 ? 1 : 0)} of hands here` : ''}${n.full ? ' · three players are already in, so calling is not possible' : ''}` };
+}
+function solvedDecision(pot) {
+  const { actions, player } = rep, name = nameOf(pot, player), other = nameOf(pot, 1 - player), cols = actionColors(actions);
+  const classes = Array.from({ length: 169 }, () => ({ w: 0, p: actions.map(() => 0), ev: 0, eq: 0, n: 0, hands: [] })), often = actions.map(() => 0);
+  let W = 0, ev = 0, eq = 0, n = 0;
   for (const h of rep.hands) {
-    const c = cls[h.cls]; c.hands.push(h);
     if (h.weight <= 1e-9) continue;
-    c.w += h.weight; h.strat.forEach((x, a) => c.s[a] += x * h.weight);
-    if (Number.isFinite(h.ev)) { c.ev += h.ev * h.weight; c.eq += h.equity * h.weight; c.n += h.weight; }
+    const c = classes[h.cls]; c.hands.push(h); c.w += h.weight; W += h.weight;
+    h.strat.forEach((x, a) => { c.p[a] += x * h.weight; often[a] += x * h.weight; });
+    if (Number.isFinite(h.ev)) { c.ev += h.ev * h.weight; c.eq += h.equity * h.weight; c.n += h.weight; ev += h.ev * h.weight; eq += h.equity * h.weight; n += h.weight; }
   }
-  drawGrid($('#svGrid'), id => {
-    const c = cls[id];
-    if (c.w <= 1e-6) return { segs: [], fill: 0, dim: true, ring: id === sel() };
-    const fill = Math.min(1, c.w / CLASS_SIZE[id]) * 0.85 + 0.15;
-    if (view === 'strategy') return { segs: c.s.map((x, a) => [cols[a], x / c.w]), fill, ring: id === sel() };
-    if (view === 'ev') { const v = c.ev / c.n; return { segs: [[heat(v / rep.pot, -0.5, 1), 1]], fill, note: v.toFixed(1), ring: id === sel() }; }
-    const q = c.eq / c.n; return { segs: [[heat(q, 0, 1), 1]], fill, note: Math.round(q * 100), ring: id === sel() };
-  }, { onHover: id => { hoverCls = id; if (pinned == null) detail(cls, cols, acts); }, onClick: id => { pinned = pinned === id ? null : id; draw(); } });
-  $('#svLegend').innerHTML = view === 'strategy' ? acts.map((a, i) => `<span><i style="background:${cols[i]}"></i>${esc(a.label)}</span>`).join('')
-    : `<span><i style="background:${heat(0, 0, 1)}"></i>Low</span><span><i style="background:${heat(1, 0, 1)}"></i>High${view === 'ev' ? ' (bb in cell)' : ' (% in cell)'}</span>`;
-  detail(cls, cols, acts);
-}
-const sel = () => pinned ?? hoverCls;
-
-function drawChance() {
-  $('#svActs').innerHTML = ''; $('#svBar').innerHTML = '';
-  $('#svGridWrap').hidden = true; $('#svDeal').hidden = false;
-  const street = rep.street === 1 ? 'turn' : 'river';
-  $('#svWho').textContent = `Deal the ${street}`;
-  const avail = new Set(rep.cards.map(cardStr));
-  $('#svDeal').innerHTML = `<h2 style="margin-bottom:10px">Pick the ${street} card</h2>` + [...'shdc'].map(s => `<div class="prow">${[...'AKQJT98765432'].map(r => {
-    const cs = r + s; return `<button type="button" class="pc s-${s}" data-c="${cs}" ${avail.has(cs) ? '' : 'disabled'}>${r === 'T' ? '10' : r}<i>${{ s: '♠', h: '♥', d: '♦', c: '♣' }[s]}</i></button>`;
-  }).join('')}</div>`).join('') + '<div class="row" style="margin-top:10px"><button type="button" class="ghost sm" id="svRandCard">Random card</button></div>';
-  const pick = cs => { path = [...path, { c: parseCard(cs) }]; crumbs = [...crumbs, `${street[0].toUpperCase() + street.slice(1)} ${cs}`]; show(); };
-  $$('#svDeal .pc').forEach(b => b.onclick = () => pick(b.dataset.c));
-  $('#svRandCard').onclick = () => { const l = [...avail]; pick(l[Math.floor(Math.random() * l.length)]); };
-  $('#svKpis').innerHTML = `<div>Pot now<b>${num(rep.pot, 1)} bb</b></div><div>Accuracy<b>${solved ? solved.expl.toFixed(2) + '%' : '–'}</b></div>`;
-  $('#svDetail').innerHTML = '<p class="mute small">Pick a card to see how both players continue on that runout.</p>';
+  classes.forEach((c, h) => { if (c.w) c.p = c.p.map(x => x / c.w); c.ev /= c.n; c.eq /= c.n; c.w /= CLASS_SIZE[h]; });
+  const act = a => go([...steps, { k: 'act', a, p: player, label: actions[a].label, kind: actions[a].kind, col: cols[a], often: W ? often[a] / W : 0 }]);
+  return { name, actions, often: often.map(x => (W ? x / W : 0)), classes, act, solved: true, info: W > 1e-6 ? `${W < 10 ? W.toFixed(1) : W.toFixed(0)} combos` : `${name} never gets here when playing well, so there is nothing to show`,
+    kpis: `<div>${esc(name)}'s equity<b>${pct(eq / n)}</b></div><div>${esc(name)}'s EV<b>${num(ev / n)} bb</b></div><div>Pot now<b>${num(rep.pot, 1)} bb</b></div><div>Accuracy<b>${solved.expl.toFixed(2)}%</b></div>`, other, others: rep.ranges[1 - player].map((x, h) => x / CLASS_SIZE[h]) };
 }
 
-function detail(cls, cols, acts) {
-  let id = sel();
-  if (id == null || !cls[id].w) id = cls.reduce((b, c, i) => (c.w > cls[b].w ? i : b), 0);
-  const c = cls[id];
-  const hands = c.hands.filter(h => h.weight > 1e-9).sort((a, b) => b.ev - a.ev);
-  const board = rep.board;
-  const made = hands[0] && board.length >= 3 ? CATEGORY[categoryOf(evalHand([parseCard(hands[0].combo.slice(0, 2)), parseCard(hands[0].combo.slice(2)), ...board]))] : '';
-  const row = h => `<tr><td>${cardHTML(h.combo.slice(0, 2), 'sm')}${cardHTML(h.combo.slice(2), 'sm')}</td>
-    <td><div class="mini">${h.strat.map((x, a) => `<span style="width:${x * 100}%;background:${cols[a]}"></span>`).join('')}</div></td>
-    <td>${num(h.ev)}</td><td>${pct(h.equity, 0)}</td></tr>`;
-  $('#svDetail').innerHTML = `<div class="row between"><h2>${CLASS_NAMES[id]}</h2><span class="mute small">${esc(made)}${pinned != null ? ' · pinned' : ''}</span></div>
-    ${hands.length ? `<div class="scroll"><table><thead><tr><th>Combo</th><th>Strategy</th><th>EV</th><th>Eq</th></tr></thead><tbody>${hands.map(row).join('')}</tbody></table></div>` : '<p class="mute small">Not in range here.</p>'}
-    <p class="mute small" style="margin-top:10px">Click a cell to pin it. EV is the hand's average share of the pot in bb.</p>`;
+function drawDecision(d) {
+  $('#hdPlay').hidden = false; $('#hdScene').hidden = true; $('#hdScene').innerHTML = '';
+  const { actions, often, classes } = d, cols = actionColors(actions), show = d.solved ? view : 'strategy';
+  $('#hdActs').innerHTML = actions.map((a, i) => `<button type="button" class="act" data-a="${i}" style="background:${cols[i]}">${esc(a.label)}<small>${pct(often[i])} ›</small></button>`).join('');
+  $$('#hdActs .act').forEach(b => b.onclick = () => d.act(+b.dataset.a));
+  $('#hdBar').innerHTML = often.map((f, i) => `<span style="width:${f * 100}%;background:${cols[i]}"></span>`).join('');
+  $('#hdWho').innerHTML = `<b style="color:var(--ink)">${esc(d.name)} to act</b> · ${esc(d.info)}`;
+  $('#hdView').hidden = !d.solved; $$('#hdView button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === show));
+  const grid = () => drawGrid($('#hdGrid'), h => {
+    const c = classes[h], ring = h === pinned, fill = Math.min(1, c.w) * 0.85 + 0.15;
+    if (c.w < (d.solved ? 1e-6 : 0.005)) return { segs: [], fill: 0, dim: true, ring };
+    if (show === 'strategy') return { segs: c.p.map((x, a) => [cols[a], x]), fill, ring };
+    return show === 'ev' ? { segs: [[heat(c.ev / rep.pot, -0.5, 1), 1]], fill, note: Number.isFinite(c.ev) ? c.ev.toFixed(1) : '', ring } : { segs: [[heat(c.eq, 0, 1), 1]], fill, note: Number.isFinite(c.eq) ? Math.round(c.eq * 100) : '', ring };
+  }, { onHover: h => { hover = h; if (pinned == null) side(); }, onClick: h => { pinned = pinned === h ? null : h; grid(); side(); } });
+  const side = () => drawSide(d, cols, pinned ?? hover);
+  $('#hdLegend').innerHTML = show === 'strategy' ? actions.map((a, i) => `<span><i style="background:${cols[i]}"></i>${esc(a.label)}</span>`).join('')
+    : `<span><i style="background:${heat(0, 0, 1)}"></i>Low</span><span><i style="background:${heat(1, 0, 1)}"></i>High${show === 'ev' ? ' (bb, in each square)' : ' (%, in each square)'}</span>`;
+  grid(); side();
+}
+// The panel on the right: one hand's numbers, or how to read the grid when no hand is chosen
+function drawSide(d, cols, h) {
+  const el = $('#hdSide'), c = h == null ? null : d.classes[h], who = esc(d.name), top = d.solved ? `<div class="kv">${d.kpis}</div><hr>` : '';
+  if (!c) {
+    el.innerHTML = `${top}<h2>How to read this</h2><p class="mute small">Each square is one starting hand. The colours show what ${who} should do with it: a square with two colours is played both ways.</p>
+      <p class="mute small"><b>s</b> means both cards have the same suit, <b>o</b> means different suits. Dark squares are hands ${who} ${d.solved ? "doesn't have here" : 'no longer has'}.</p><p class="mute small">Point at a hand to see its numbers. Click it to keep it there.</p>
+      ${d.solved ? `<h3 style="margin-top:16px">What ${esc(d.other)} can have</h3><p class="mute small" style="margin:4px 0 0">${pct(combosOf(d.others) / 1326, 1)} of all hands</p><div class="mg small-grid" style="margin-top:8px"></div>` : ''}`;
+    if (d.solved) rangeGrid($('.mg', el), d.others);
+    return;
+  }
+  const best = c.p.indexOf(Math.max(...c.p)), hands = (c.hands || []).sort((a, b) => b.ev - a.ev);
+  const made = hands.length ? CATEGORY[categoryOf(evalHand([parseCard(hands[0].combo.slice(0, 2)), parseCard(hands[0].combo.slice(2)), ...rep.board]))] : '';
+  const swatch = i => `<i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${cols[i]};margin-right:6px"></i>`;
+  el.innerHTML = `${top}<div class="row between"><h2>${CLASS_NAMES[h]}</h2><span class="mute small">${esc(made)}${pinned != null ? `${made ? ' · ' : ''}kept` : ''}</span></div>` + (c.w < (d.solved ? 1e-6 : 0.005) ? `<p class="mute small">${who} doesn't have this hand here.</p>`
+    : `<p style="margin:10px 0">${c.p[best] > 0.95 ? `${esc(d.actions[best].label)}.` : `Mostly ${esc(d.actions[best].label.toLowerCase())}, sometimes something else.`}</p>
+      <table><thead><tr><th>Action</th><th>How often</th></tr></thead><tbody>${d.actions.map((a, i) => `<tr><td>${swatch(i)}${esc(a.label)}</td><td>${pct(c.p[i], 0)}</td></tr>`).join('')}</tbody></table>
+      ${hands.length ? `<div class="scroll detail" style="margin-top:14px"><table><thead><tr><th>Cards</th><th>Plays</th><th>EV</th><th>Equity</th></tr></thead><tbody>${hands.map(x => `<tr><td>${cardHTML(x.combo.slice(0, 2), 'sm')}${cardHTML(x.combo.slice(2), 'sm')}</td>
+        <td><div class="mini">${x.strat.map((q, a) => `<span style="width:${q * 100}%;background:${cols[a]}"></span>`).join('')}</div></td><td>${num(x.ev)}</td><td>${pct(x.equity, 0)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="mute small" style="margin-top:10px">EV is how much of the pot the hand wins on average, in bb. Equity is how often it wins if nobody bets again.</p>` : ''}`);
 }
 function heat(v, lo, hi) {
-  const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
-  const a = [63, 122, 214], m = [70, 78, 92], b = [229, 72, 77];
-  const mix = (x, y, k) => x.map((q, i) => Math.round(q + (y[i] - q) * k));
-  return `rgb(${(t < 0.5 ? mix(a, m, t * 2) : mix(m, b, (t - 0.5) * 2)).join(',')})`;
+  const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))) || 0, a = [63, 122, 214], m = [70, 78, 92], b = [229, 72, 77];
+  const blend = (x, y, k) => x.map((q, i) => Math.round(q + (y[i] - q) * k));
+  return `rgb(${(t < 0.5 ? blend(a, m, t * 2) : blend(m, b, (t - 0.5) * 2)).join(',')})`;
 }
 
-// Open a spot from elsewhere (home page, hand review)
-export function openSpot(s, autoSolve = true) { fill(s); location.hash = '#solver'; if (autoSolve) solve(); }
-// Open a pot from the preflop page: { pot, stack, oop, ip }, level 1 = single-raised, 2 = 3-bet, 3 = 4-bet pot. It keeps the
-// flop on the board and waits for Solve, so the flop can be changed first. Returns what went wrong, or ''.
-export function openFlop(s, level, note) {
-  if (running) return 'The Postflop solver is still solving. Stop it first.';
-  const bet = level === 2 ? '50' : '33';                                               // one size keeps a flop small; 50% gets most 3-bet stacks in by the river
-  fill({ ...s, ob: bet, ib: bet, rs: '', mr: 0, ai: false, board: S.board.filter(Boolean).slice(0, 3) });
-  showSeq++; rep = solved = null; path = []; crumbs = []; pinned = null;                // the old result is for another spot
-  for (const id of ['svCrumb', 'svActs', 'svBar', 'svBoardNow', 'svKpis', 'svWho', 'svErr']) $('#' + id).innerHTML = '';
-  $('#svGridWrap').hidden = $('#svDeal').hidden = true; $('#svProg').style.width = '0%';
-  $('#svDetail').innerHTML = '<p class="mute small">Press Solve to see the strategy.</p>';
-  $('#svStatus').textContent = note;
-  location.hash = '#solver';
-  return '';
+// ---------------- everything that is not a decision: dealing, solving, the end of the hand ----------------
+const rangeGrid = (el, w) => drawGrid(el, h => ({ segs: [['var(--call)', 1]], fill: w[h], dim: w[h] < 0.005 }));
+function scene({ title, text, body = '', ranges = [] }) {
+  $('#hdPlay').hidden = true; const el = $('#hdScene'); el.hidden = false;
+  el.innerHTML = `<h2>${esc(title)}</h2><p class="mute" style="margin:8px 0 0">${esc(text)}</p>${body}${ranges.length ? `<div class="tb-ranges">${ranges.map(([name, w]) => `<div><b>${esc(name)}</b> <span class="mute small">${pct(combosOf(w) / 1326)} of hands</span><div class="mg"></div></div>`).join('')}</div>` : ''}`;
+  $$('.mg', el).forEach((m, i) => rangeGrid(m, ranges[i][1]));
+  $$('[data-go]', el).forEach(b => b.onclick = () => go(b.dataset.go === 'new' ? [] : steps.slice(0, -1)));
+  return el;
 }
-export { listSpots };
+const endButtons = back => `<div class="row" style="margin-top:16px"><button type="button" class="${back ? 'ghost' : 'primary'}" data-go="new">New hand</button><button type="button" class="${back ? 'primary' : 'ghost'}" data-go="back">Back one step</button></div>`;
+const startRanges = pot => [0, 1].map(p => [nameOf(pot, p), classWeights(parseRange([pot.oop, pot.ip][p]))]);
+const rangesNow = pot => [0, 1].map(p => [nameOf(pot, p), rep.ranges[p].map((x, h) => x / CLASS_SIZE[h])]);
+
+const deck = used => `<div class="deck">${[...'shdc'].map(s => `<div class="prow">${[...'AKQJT98765432'].map(r => `<button type="button" class="pc s-${s}" data-c="${r + s}" aria-pressed="false" ${used.includes(r + s) ? 'disabled' : ''}>${r === 'T' ? '10' : r}<i>${SUIT[s]}</i></button>`).join('')}</div>`).join('')}</div>`;
+const randomCards = (used, n) => { const left = [...'shdc'].flatMap(s => [...'AKQJT98765432'].map(r => r + s)).filter(c => !used.includes(c)); return Array.from({ length: n }, () => left.splice(Math.floor(Math.random() * left.length), 1)[0]); };
+
+function dealFlop(pot) {
+  const deal = cards => { lastFlop = cards; go([...steps, { k: 'flop', cards, raises: raisesFor(pot) }]); };
+  const el = scene({ title: 'Deal the flop', text: `${nameOf(pot, 0)} and ${nameOf(pot, 1)} see the flop. Pick three cards.`, ranges: startRanges(pot),
+    body: `<div class="deal">${deck([])}<div><div class="row"><button type="button" class="ghost" id="hdRandom">Random flop</button>${lastFlop ? `<button type="button" class="ghost" id="hdSame">Same flop as before ${lastFlop.map(chip).join('')}</button>` : ''}</div>
+      <label style="margin-top:16px">Play after the flop<select id="hdRaises"></select></label><p class="mute small" style="margin:8px 0 0">Bets are 33% of the pot on the flop and 75% on the turn and river. The flop is solved as soon as you pick the third card.</p></div></div>` });
+  $$('.pc', el).forEach(b => b.onclick = () => {
+    const c = b.dataset.c; picked = picked.includes(c) ? picked.filter(x => x !== c) : [...picked, c];
+    b.setAttribute('aria-pressed', picked.includes(c)); if (picked.length === 3) deal(picked);
+  });
+  $('#hdRandom').onclick = () => deal(randomCards([], 3)); if (lastFlop) $('#hdSame').onclick = () => deal(lastFlop);
+  raisesMenu(pot);
+}
+// Which raises to allow, with the memory and time each choice needs (measured on one flop: they hardly differ)
+const fits = bytes => bytes == null || bytes <= solverSettings().memLimit * 1e6;
+function raisesFor(pot) { const want = local.get('raises', 'flop'), all = Object.keys(RAISES); return all.slice(0, all.indexOf(want) + 1).findLast(k => fits(pot.bytes?.[k])) || 'none'; }
+async function raisesMenu(pot) {
+  const mine = seq, el = $('#hdRaises'), set = solverSettings();
+  const show = () => {
+    el.innerHTML = Object.entries(RAISES).map(([k, [name]]) => { const b = pot.bytes?.[k]; return `<option value="${k}" ${fits(b) ? '' : 'disabled'}>${name}${b == null ? '' : fits(b) ? ` · about ${fmtTime(Math.min(solveSeconds(b, set.target, speed()), set.maxSeconds))}, ${gb(b)}` : ` · needs ${gb(b)}, over your ${gb(set.memLimit * 1e6)} limit`}</option>`; }).join('');
+    el.value = raisesFor(pot);
+  };
+  el.onchange = () => local.set('raises', el.value); show();
+  if (pot.bytes) return;
+  try {
+    const bytes = {}; for (const k of Object.keys(RAISES)) { const { cfg, weights } = spotJob(fullSpot(pot, ['Kh', '7d', '2c'], k)); bytes[k] = (await client.estimate(cfg, weights)).bytes; }
+    pot.bytes = bytes;
+  } catch { return; }                                                              // only the numbers in the menu are missing
+  if (mine === seq) show();
+}
+function dealNext(pot) {
+  const street = STREETS[rep.street], used = board(), deal = card => go([...steps, { k: 'card', c: parseCard(card), card }]);
+  const el = scene({ title: `Deal the ${street}`, text: `The betting on the ${STREETS[rep.street - 1]} is over. Pick the ${street} card.`, ranges: rangesNow(pot),
+    body: `<div class="deal">${deck(used)}<div><button type="button" class="ghost" id="hdRandom">Random card</button></div></div>` });
+  $$('.pc', el).forEach(b => b.onclick = () => deal(b.dataset.c));
+  $('#hdRandom').onclick = () => deal(randomCards(used, 1)[0]);
+}
+function drawSolving(pot) {
+  scene({ title: `Solving this ${STREETS[board().length - 3]}`, text: 'This works out every decision from here to the river. After that, every step opens at once.', ranges: startRanges(pot),
+    body: '<div class="prog" style="margin-top:14px"><span id="hdProg"></span></div><div class="row" style="margin-top:10px"><button type="button" class="ghost sm" id="hdStop">Stop and use what is there</button><span class="mute small" id="hdStatus" role="status"></span></div>' });
+  $('#hdStop').onclick = e => { e.target.disabled = true; client.stop(); };
+  drawProgress();
+}
+function drawFailed() {
+  const flop = steps.some(s => s.k === 'flop');
+  const el = scene({ title: 'This spot could not be solved', text: failed.message, body: `<div class="row" style="margin-top:16px"><button type="button" class="primary" id="hdRetry">Try again</button>${flop ? '<button type="button" class="ghost" data-go="back">Pick another flop</button>' : ''}</div>` });
+  $('[data-go]', el)?.addEventListener('click', () => { failed = null; });
+  $('#hdRetry').onclick = () => { failed = null; render(); };
+}
+const list = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+// The hand ends before the flop, or three players see it
+function drawTableEnd(e) {
+  const names = e.alive.map(p => SEATS[p]), ranges = rangesAt(e), show = e.alive.map(p => [SEATS[p], ranges[p]]), pot = num(e.pot, 1);
+  if (e.type === 'win') scene({ title: `${names[0]} wins the pot`, text: `Everyone else folded. The pot was ${pot} bb.`, body: endButtons() });
+  else if (e.type === 'allin') scene({ title: `${list(names)} are all-in`, text: `The pot is ${pot} bb, and the cards decide. These are the hands they get here with:`, body: endButtons(), ranges: show });
+  else scene({ title: `${list(names)} see the flop`, text: names.length > 2 ? `The pot is ${pot} bb. After the flop the solver can only play two players, so this hand stops here. Go back and let one of them fold to play on.` : 'Too few hands get here to play this pot after the flop. Go back and pick something more common.', body: endButtons(true), ranges: show });
+}
+// The hand ends after the flop: a fold, an all-in or a showdown
+function drawEnd(pot) {
+  const [a, b] = [nameOf(pot, 0), nameOf(pot, 1)], total = num(rep.pot, 1), shares = rep.share ? ` On average ${a} wins ${pct(rep.share[0])} of it and ${b} ${pct(rep.share[1])}.` : '';
+  if (rep.type === 'fold') { const loser = steps.at(-1).p; return scene({ title: `${nameOf(pot, 1 - loser)} wins the pot`, text: `${nameOf(pot, loser)} folded. The pot was ${num(pot.pot + 2 * Math.min(...rep.contrib), 1)} bb.`, body: endButtons() }); }
+  scene({ title: rep.type === 'show' ? 'Showdown' : `${a} and ${b} are all-in`, text: `The pot is ${total} bb${rep.type === 'show' ? '' : ', and the cards decide'}.${shares} These are the hands they get here with:`, body: endButtons(), ranges: rangesNow(pot) });
+}

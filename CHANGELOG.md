@@ -2,6 +2,20 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.3.0] - 2026-12-23
+
+### Added
+- **One page for the whole hand.** The Preflop page and the Postflop solver are now one **Solver** page. A hand runs from the first preflop decision to the river: pick each player's action, deal the flop, turn and river, and see every hand's strategy at each step.
+- The flop is solved as soon as you deal it. After that every step opens at once, and going back to an earlier step, also before the flop, keeps the solved flop.
+- The hand ends with a fold, an all-in or a showdown. The page then shows both ranges and how much of the pot each player wins.
+- Raises can be set for each street. The page shows the time and memory of each choice.
+- Six more tests (65 in total).
+
+### Changed
+- Flops now allow raises on the flop. Without them, both players bet the flop far too often. The flop example and the flops from Hand review use this too.
+- Setting up your own spot, saved spots, the solver settings, the big blind tool and Calibrate are at the bottom of the Solver page.
+- Old links to the Preflop page open the Solver page.
+
 ## [3.2.0] - 2026-12-23
 
 ### Added

@@ -2,6 +2,8 @@
 // The ranges for every decision are solved in advance (tools/build_table.mjs) and stored in data/table6.bin.
 // Rules that keep it small: no limping, one raise size per step, after a 4-bet only all-in, and at most
 // three players see a flop (an all-in can always be called). No DOM here.
+import { postflopSpot } from './preflop.js';
+
 export const SEATS = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 export const POST = [2, 3, 4, 5, 0, 1];                                // order after the flop: higher acts later
 export const STACK = 100, MAX_WAY = 3;
@@ -84,4 +86,10 @@ export function rangesAt(x) {
   const r = SEATS.map(() => new Float64Array(N).fill(1));
   for (let c = x, n = x.parent; n; c = n, n = n.parent) { const a = n.children.indexOf(c); for (let h = 0; h < N; h++) r[n.player][h] *= chance(n, a, h); }
   return r;
+}
+// Two players see the flop: the pot, the money behind and both ranges, ready for the postflop solver.
+// seats and names: the player who acts first after the flop, then the other one.
+export function flopSpot(e) {
+  const ip = POST[e.alive[1]] > POST[e.alive[0]] ? 1 : 0, seats = [e.alive[1 - ip], e.alive[ip]], r = rangesAt(e);
+  return { ...postflopSpot({ pot: e.pot, behind: STACK - e.c[seats[0]], ranges: e.alive.map(p => r[p]), ip }), seats, names: seats.map(p => SEATS[p]) };
 }

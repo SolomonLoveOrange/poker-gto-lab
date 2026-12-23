@@ -10,8 +10,14 @@ export const boardKey = b => [...b].sort((x, y) => x - y).reduce((k, c) => k * 5
 
 // ---------------- tree builder ----------------
 // cfg: { board:[card ints], pot, stack, oopBets, ipBets, raises (% pot), maxRaises, addAllIn, allInAt }
-// oopBets / ipBets: one list for every street ([33, 75]), or one list per street ([[33], [75], [75]] = flop, turn, river)
+// oopBets / ipBets / raises: one list for every street ([33, 75]), or one list per street ([[33], [75], [75]] = flop, turn, river)
 const betsOn = (list, street) => (Array.isArray(list[0]) ? list[street] || [] : list);
+// Sizes as people type them: "33, 75" for every street, or "33 / 75 / 75, 150" for flop / turn / river
+export function parseSizes(text) {
+  const one = s => s.split(/[,\s]+/).filter(Boolean).map(Number).filter(x => x > 0 && x <= 1000), parts = String(text ?? '').split('/');
+  if (parts.length !== 1 && parts.length !== 3) throw new Error('Write sizes as one list, or as three lists for flop / turn / river.');
+  return parts.length === 1 ? one(parts[0]) : parts.map(one);
+}
 export function makeBuilder(cfg, { split = false } = {}) {
   const P0 = cfg.pot, S = cfg.stack, thr = cfg.allInAt ?? 0.67;
   const firstStreet = cfg.board.length - 3;
@@ -50,7 +56,7 @@ export function makeBuilder(cfg, { split = false } = {}) {
       add(`Call ${fmt(facing)}`, 'call', facing, endRound(board, cc, street));
       if (bets - 1 < cfg.maxRaises && c[op] < S) {
         const seen = new Set(), potAfter = P0 + 2 * c[op];
-        for (const pct of cfg.raises) {
+        for (const pct of betsOn(cfg.raises, street)) {
           let to = c[op] + Math.round(potAfter * pct) / 100;
           const allin = to >= S * thr || to >= S;
           if (allin) to = S;
@@ -316,10 +322,16 @@ export class Solver {
     }
     return { node: n, reach, rest: [] };
   }
-  // Plain-data description of a node: strategy, per-action EVs and equity of every hand
+  // Plain-data description of a node: both ranges (combos left in each hand class) and, for a decision, the strategy,
+  // per-action EVs and equity of every hand. When no more betting is possible: how much of the pot each player wins.
   describe(n, reach, actEV) {
-    const base = { type: n.type, board: n.board || this.tree.board, contrib: n.contrib, pot: this.tree.pot + n.contrib[0] + n.contrib[1] };
-    if (n.type === 'chance') return { ...base, cards: n.cards, street: n.street };
+    const ranges = reach.map((r, p) => { const w = new Array(169).fill(0); this.H[p].cls.forEach((c, h) => { w[c] += r[h]; }); return w; });
+    const base = { type: n.type, board: n.board || this.tree.board, contrib: n.contrib, pot: this.tree.pot + n.contrib[0] + n.contrib[1], ranges };
+    if (n.type === 'chance') {
+      const allin = n.contrib[0] >= this.tree.stack - 1e-9;
+      return { ...base, cards: n.cards, street: n.street, allin, ...(allin && { share: this.shares(n.board, reach) }) };
+    }
+    if (n.type === 'show') return { ...base, share: this.shares(n.board, reach) };
     if (n.type !== 'player') return base;
     const pl = n.player, me = this.H[pl], nA = n.actions.length;
     const strat = this.strategy(n, true, new Float64Array(nA * me.n));
@@ -345,6 +357,13 @@ export class Solver {
     return this.describe(m, f.reach, actEV);
   }
   report(path) { return this.reportFrom(this.tree.root, path, [Float64Array.from(this.H[0].w), Float64Array.from(this.H[1].w)]); }
+  // The part of the pot each range wins when the rest of the board is dealt without betting
+  shares(board, reach) {
+    const mass = this.terminal({ type: 'fold', loser: 1, contrib: [0, 0] }, 0, reach[1], new Float64Array(this.H[0].n)), eq = this.equity(board, 0, reach[1]);
+    let all = 0, won = 0;
+    for (let h = 0; h < this.H[0].n; h++) { const m = reach[0][h] * mass[h]; if (m > 0 && Number.isFinite(eq[h])) { all += m; won += m * eq[h]; } }
+    return all > 0 ? [won / all, 1 - won / all] : null;
+  }
   // showdown equity of pl's hands against oppReach, over all remaining runouts
   equity(board, pl, oppReach) {
     const me = this.H[pl], op = this.H[1 - pl], out = new Float64Array(me.n), norm = new Float64Array(me.n);
