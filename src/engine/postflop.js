@@ -353,14 +353,16 @@ export class Solver {
     }
     return { ...base, player: pl, hands, actions: n.actions.map((a, i) => ({ ...a, ends: n.children[i].type === 'fold' || n.children[i].type === 'show' })) };
   }
-  // report for a whole tree held here (no stubs below the node)
-  reportFrom(n, path, reach) {
+  // report for a whole tree held here (no stubs below the node). mode: how the player whose turn it is goes on after each action:
+  // 'ev' = by the average strategy, 'br' = as well as possible. Only 'br' is fair to an action the solver never takes: the average
+  // strategy has hardly learned what to do after it.
+  reportFrom(n, path, reach, mode = 'ev') {
     const f = this.follow(n, path, reach);
     const m = f.node;
-    const actEV = m.type === 'player' ? m.children.map(c => Float64Array.from(this.walk(c, m.player, f.reach[1 - m.player], null, 1, 'ev').subarray(0, this.H[m.player].n))) : null;
+    const actEV = m.type === 'player' ? m.children.map(c => Float64Array.from(this.walk(c, m.player, f.reach[1 - m.player], null, 1, mode).subarray(0, this.H[m.player].n))) : null;
     return this.describe(m, f.reach, actEV);
   }
-  report(path) { return this.reportFrom(this.tree.root, path, [Float64Array.from(this.H[0].w), Float64Array.from(this.H[1].w)]); }
+  report(path, mode) { return this.reportFrom(this.tree.root, path, [Float64Array.from(this.H[0].w), Float64Array.from(this.H[1].w)], mode); }
   // The part of the pot each range wins when the rest of the board is dealt without betting
   shares(board, reach) {
     const mass = this.terminal({ type: 'fold', loser: 1, contrib: [0, 0] }, 0, reach[1], new Float64Array(this.H[0].n)), eq = this.equity(board, 0, reach[1]);

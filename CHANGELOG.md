@@ -2,6 +2,23 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.9.0] - 2026-12-23
+
+### Added
+- **Flop practice.** Play a hand from the flop to the river against the solver. Your computer solves the flop once, which takes about 40 seconds on a fast desktop. After that you can play any number of hands on it without waiting.
+- **Every decision is explained**: what your hand is and how often it wins, the price of a call, how often the other player folds, how you do against the hands that stay, and what is wrong with the other choices. All of it is worked out from the solved spot. The reasons stay in the list, so you can read them again after the hand.
+- Practice waits for you to press Next, shows what both players did, and can deal a new hand on the same cards.
+
+### Changed
+- Practice uses the same preflop ranges as the Solver page: the button raises and the big blind calls.
+- Turn practice has raises and a second bet size for the big blind.
+- A choice that the solver often makes itself is no longer called a mistake when it looks slightly worse only because the solve is not exact.
+
+### Fixed
+- **Practice made mistakes look more expensive than they are.** The price of an action the solver never takes counted on bad play later in the hand. In a test on one turn this added 0.2 to 0.6 bb on average. Now it counts on good play from then on.
+
+Five new tests (54 in total).
+
 ## [3.8.0] - 2026-12-23
 
 ### Removed

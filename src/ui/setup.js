@@ -55,6 +55,7 @@ export function solveSeconds(bytes, target, speed = 1, sizes = 1) {
   const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31;
   return (3 + (ITERATIONS[target] || 50) * bytes / 1e9 * 5.6 / eff) * speed * (1 + 0.15 * (sizes - 1));
 }
+export const speed = () => { const s = local.get('solveSpeed', 1); return s > 0.05 && s < 50 ? s : 1; };   // measured by the last long solve on the Solver page
 
 // The smallest memory limit in the menu that is enough, in MB, and choosing it
 export const memoryFor = bytes => [...$('#svMem').options].map(o => +o.value).find(mb => bytes <= mb * 1e6);

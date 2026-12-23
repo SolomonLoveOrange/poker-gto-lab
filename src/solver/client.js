@@ -32,7 +32,8 @@ export class SolverClient {
   // settings: { target (% of pot), maxSeconds, maxIters, memLimit (MB), threads, checkEvery? (fixed accuracy-check interval) }
   // Resolves to { t, expl, elapsed, stopped, converged }: only a converged solve reached its target.
   solve(cfg, weights, settings, onProgress) { return this.send('solve', { cfg, weights, settings }, onProgress); }
-  report(path) { return this.send('report', { path }); }
+  // mode: 'ev', or 'br' to compare actions fairly (see Solver.reportFrom)
+  report(path, mode) { return this.send('report', { path, mode }); }
   // EV and equity of every hand at the start of the solved spot, for both players: [OOP, IP]
   values() { return this.send('values', {}); }
   equity(board, weights) { return this.send('equity', { board, weights }); }
@@ -49,7 +50,7 @@ export class SolverClient {
       if (m.type === 'equity') return this.receive({ type: 'report', id: m.id, data: boardEquity(m.board, m.weights) });
       if (m.type === 'report' || m.type === 'values') {
         if (!this.coord) throw new Error('Nothing solved yet');
-        return this.receive({ type: 'report', id: m.id, data: m.type === 'values' ? await this.coord.rootValuesAsync() : await this.coord.reportAsync(m.path) });
+        return this.receive({ type: 'report', id: m.id, data: m.type === 'values' ? await this.coord.rootValuesAsync() : await this.coord.reportAsync(m.path, m.mode) });
       }
       const set = m.settings, stopped = () => m.id <= (this.stoppedUpTo || 0);
       checkSettings(set);

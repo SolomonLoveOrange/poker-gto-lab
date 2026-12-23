@@ -198,12 +198,15 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
 .pr-table{background:radial-gradient(ellipse at center,#14513f 0,var(--felt) 60%,#0b2b23 100%);border:1px solid #1d5a49;border-radius:16px;padding:22px;display:grid;gap:16px;justify-items:center;text-align:center;min-height:420px;align-content:center}
 .pr-row{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap}
 .pr-log{list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:14px;max-height:260px;overflow:auto}.pr-log li{padding:6px 10px;border-radius:8px;background:var(--panel2)}.pr-log li.me{border-left:3px solid var(--accent)}
+.pr-log summary{cursor:pointer}.pr-log ul{margin:6px 0 2px;padding-left:18px}.pr-log h4{display:none}
+#prFb{max-width:640px}#prFb table{margin:10px 0;font-size:14px}#prFb tr.best td{font-weight:700}#prFb h4{margin:12px 0 4px;font-size:15px}#prFb ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:15px;line-height:1.5}#prFb p.small{margin-top:10px}
+#prChoices button small{display:block;font-size:12px;font-weight:500;opacity:.85}
 @media(max-width:1000px){.pr{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="v-practice" class="view" hidden>
-  <div class="vh"><div><h1>Practice</h1><p>Play a spot against the solver. After each decision you see how much EV it cost.</p></div>
-    <div class="row"><div class="seg" role="group" aria-label="Street"><button type="button" data-street="river" aria-pressed="true">River</button><button type="button" data-street="turn" aria-pressed="false">Turn</button></div>
-      <select id="prSeat" aria-label="Your seat" style="width:auto"><option value="r">Random seat</option><option value="0">Big blind (OOP)</option><option value="1">Button (IP)</option></select>
+  <div class="vh"><div><h1>Practice</h1><p>Play a hand against the solver. After each decision you see what it cost, and why.</p></div>
+    <div class="row"><div class="seg" role="group" aria-label="Street"><button type="button" data-street="flop" aria-pressed="false">Flop</button><button type="button" data-street="turn" aria-pressed="false">Turn</button><button type="button" data-street="river" aria-pressed="true">River</button></div>
+      <select id="prSeat" aria-label="Your seat" style="width:auto"><option value="r">Random seat</option><option value="0">Big blind</option><option value="1">Button</option></select>
       <button type="button" class="primary" id="prDeal">Deal a spot</button></div></div>
   <div class="pr">
     <div class="pr-table">
@@ -213,10 +216,10 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
       <div class="pr-row" id="prPot" style="font-weight:700"></div>
       <div class="pr-row" id="prHero"></div>
       <div class="choices" id="prChoices"></div>
-      <div class="fb" id="prFb"><h3>Ready</h3><p class="mute">Press "Deal a spot". Single-raised pot, button vs big blind, checked to the turn or river.</p></div>
+      <div class="fb" id="prFb" role="status"></div>
     </div>
     <div class="panel">
-      <div class="row between"><h2>This hand</h2><div class="kv" style="grid-template-columns:repeat(3,auto);gap:18px"><div>Decisions<b id="prN">0</b></div><div>EV lost<b id="prLoss">0.00</b></div><div>Per decision<b id="prAvg">–</b></div></div></div>
+      <div class="row between"><h2>This hand</h2><div class="kv" style="grid-template-columns:repeat(3,auto);gap:18px"><div>Decisions<b id="prN">0</b></div><div>Lost in total, bb<b id="prLoss">0.00</b></div><div>Per decision, bb<b id="prAvg">–</b></div></div></div>
       <ul class="pr-log" id="prLog" style="margin-top:12px"></ul>
       <div class="row" style="margin-top:12px"><button type="button" class="ghost sm" id="prReset">Reset totals</button></div>
     </div>

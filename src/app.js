@@ -26,7 +26,7 @@ addEventListener('hashchange', route);
 
 const TOOLS = [
   { id: 'solver', title: 'Solver', text: 'Play a hand from the first decision to the river and see how every hand should play.' },
-  { id: 'practice', title: 'Practice', text: 'Play spots against the solver and see the EV cost of each decision.' },
+  { id: 'practice', title: 'Practice', text: 'Play hands from the flop, turn or river, and learn why each choice is right or wrong.' },
   { id: 'pushfold', title: 'Push/fold', text: 'Short-stack shove and call ranges, with ICM for tournaments.' },
   { id: 'equity', title: 'Equity', text: 'Hand or range against hand or range on any board.' },
   { id: 'trainer', title: 'Trainer', text: 'Quick drills on opens, shoves and ICM spots.' },

@@ -30,7 +30,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
 | ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
-| 🎮 **Practice** | Play turn and river spots against the solver and see how much EV each decision cost. |
+| 🎮 **Practice** | Play hands from the flop, turn or river against the solver. After each decision you see what it cost and why, in plain words. |
 | 🧠 **Trainer** | Quick drills for opens, shoves, calls and ICM spots, with a streak counter and a list of your mistakes. |
 | 📝 **Hand review** | Import PokerStars or GGPoker hand histories, find leaks, replay hands and send any street to the solver. |
 | 💾 **Saved spots** | Save solved spots and your own opening charts. They stay in your browser. |
@@ -43,7 +43,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
     <td width="50%"><img src="docs/images/pushfold.png" alt="Push/fold ranges at 10 big blinds"><br><sub><b>Push/fold</b>: shove and call ranges at 10 bb, with EV per hand</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/practice.png" alt="Practice mode: playing a river spot against the solver"><br><sub><b>Practice</b>: play a spot against the solver</sub></td>
+    <td><img src="docs/images/practice.png" alt="Practice mode: a decision on the flop, with what each choice makes and the reasons"><br><sub><b>Practice</b>: play against the solver and learn why</sub></td>
     <td><img src="docs/images/replayer.png" alt="Hand review with the hand replayer"><br><sub><b>Hand review</b>: replay a hand, then solve any street</sub></td>
   </tr>
   <tr>
@@ -112,6 +112,7 @@ poker-gto-lab/
 │   ├── engine/             # pure poker maths, no DOM: runs in the browser or Node
 │   │   ├── poker.js        #   cards, hand evaluation, ranges
 │   │   ├── postflop.js     #   game tree + Discounted CFR solver
+│   │   ├── explain.js      #   why a decision is right or wrong, in plain words
 │   │   ├── table.js        #   six-handed preflop table: rules and stored ranges
 │   │   ├── pushfold.js     #   push/fold equilibrium (CFR+)
 │   │   ├── icm.js          #   Independent Chip Model
@@ -130,7 +131,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 49 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 54 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -140,6 +141,7 @@ Runs 49 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - one hand can be played from the first decision to a showdown, with the right pot, stacks and ranges at every step;
 - all 713 two-player pots carry the right numbers to the flop, and the usual ones fit in memory;
 - solving the turn or river again gives both players the same hands and nearly the same value as before;
+- the explanations in Practice name an action that really is best, with the right numbers;
 - the page loads nothing from other servers, and its code only uses elements that exist;
 - 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call);
 - winner-take-all ICM equals chip EV;
@@ -158,6 +160,7 @@ These limits are there by design:
 - **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. In a spot you set up yourself, you choose the sizes for both players.
 - **There are five bet sizes**, 33, 50, 75, 100 and 125% of the pot. Raises are always 60% of the pot, once per street.
 - **Flop solves need memory**, from 0.1 GB to about 6 GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB, the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
+- **Practice always plays the same kind of hand**: the button raises and the big blind calls, with one or two bet sizes. The flop is solved to about 1% of the pot, so differences smaller than that are not counted as mistakes.
 - **Saved spots stay in your browser.** They can't be shared by link.
 
 ## Disclaimer

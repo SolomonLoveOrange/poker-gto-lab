@@ -3,11 +3,12 @@
 // a flop, it is solved to the river in the background, and every step on it only looks up the result. The turn and the
 // river are then solved again when their card is dealt: that is quick, and leaves room for more bet sizes.
 import { CATEGORY, CLASS_NAMES, CLASS_SIZE, COMBOS, categoryOf, classWeights, evalHand, parseCard, parseRange } from '../engine/poker.js';
-import { SEATS, buildTable, chance, decodeTable, flopSpot, rangesAt } from '../engine/table.js';
+import { SEATS, chance, flopSpot, rangesAt } from '../engine/table.js';
 import { SolverClient } from '../solver/client.js';
 import { estimate } from '../solver/coordinator.js';
 import { $, $$, actionColors, actionStyle, cardHTML, combosOf, drawGrid, esc, num, pct } from './common.js';
-import { BET_SIZES, fill, flopSizes, gb, initSetup, laterSizes, memoryFor, onSettings, openForm, pickButtons, setMemory, solveSeconds, solverSettings, spotJob, submit } from './setup.js';
+import { BET_SIZES, fill, flopSizes, gb, initSetup, laterSizes, memoryFor, onSettings, openForm, pickButtons, setMemory, solveSeconds, solverSettings, speed, spotJob, submit } from './setup.js';
+import { loadTable } from './table-file.js';
 import { local } from '../storage.js';
 
 const RARE = 0.005;                                      // an action taken less often than this is called rare
@@ -16,7 +17,7 @@ const STREETS = ['flop', 'turn', 'river'], SUIT = { s: '♠', h: '♥', d: '♦'
 // One solver for the flop (or a spot set up by hand), one for the turn and one for the river, so that going back a street finds its
 // result again. solved: { key, expl, stopped, run }. held: bytes in use.
 const levels = [{ client: new SolverClient(), solved: null, held: 0 }, { solved: null, held: 0 }, { solved: null, held: 0 }];
-let table = null, loading = null, runs = 0;
+let table = null, runs = 0;
 // The hand so far. Each step is one of:
 //   { k: 'start', spot }              a spot that was set up by hand; only ever first, and it replaces everything before the flop
 //   { k: 'pre', n, a }                before the flop: action a at table node n
@@ -41,14 +42,8 @@ export function initSolver(restore) {
 }
 async function load() {
   if (table) return;
-  try { await (loading ??= fetchTable()); if (!steps.length) render(); }
-  catch (e) { loading = null; if (!steps.length) $('#hdWho').textContent = `The preflop ranges could not be loaded. ${e.message}`; }
-}
-async function fetchTable() {
-  const r = await fetch('data/table6.bin'); if (!r.ok) throw new Error('Check your connection and reload the page.');
-  let bytes = new Uint8Array(await r.arrayBuffer());
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  table = decodeTable(buildTable(), bytes);
+  try { table = await loadTable(); if (!steps.length) render(); }
+  catch (e) { if (!steps.length) $('#hdWho').textContent = `The preflop ranges could not be loaded. ${e.message}`; }
 }
 
 // ---------------- where the hand is ----------------
@@ -131,7 +126,6 @@ async function solve({ spot, key, level }) {
   running = null; render();
 }
 const fmtTime = s => (s < 60 ? `${s.toFixed(0)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
-const speed = () => { const s = local.get('solveSpeed', 1); return s > 0.05 && s < 50 ? s : 1; };
 function drawProgress() {
   if (!$('#hdProg')) return;
   $('#hdProg').style.width = (running?.part || 0) * 100 + '%'; $('#hdStatus').textContent = running?.text || 'Getting ready…';

@@ -25,10 +25,10 @@ export class HelperCore {
     this.solver.chanceSum(kd.node, kd.idxs, T, oppReach, myReach, 0, mode, out);
     return out;
   }
-  report({ id, card, rest, reach }) {
+  report({ id, card, rest, reach, mode }) {
     const kd = this.kids[id], i = kd.node.cards.indexOf(card);
     for (const p of [0, 1]) for (const h of this.H[p].withCard[card]) reach[p][h] = 0;
-    return this.solver.reportFrom(kd.node.children[i], rest, reach);
+    return this.solver.reportFrom(kd.node.children[i], rest, reach, mode);
   }
 }
 export class LocalHelper {
@@ -102,18 +102,18 @@ export class Coordinator extends Solver {
     for (let T = 0; T < 2; T++) { const ev = await run(T, 'ev'); out.push(this.rootTotals(T, ev, await run(T, 'br'))); }
     return out;
   }
-  async reportAsync(path) {
+  async reportAsync(path, mode = 'ev') {
     const f = this.follow(this.tree.root, path, [Float64Array.from(this.H[0].w), Float64Array.from(this.H[1].w)]);
     const m = f.node;
     if (m.type === 'chance' && m.stub && f.rest.length) {
       const card = f.rest[0].c, i = m.cards.indexOf(card);
       if (i < 0) throw new Error('That card is not available here');
-      return this.helpers[i % this.helpers.length].call({ cmd: 'report', id: m.id, card, rest: f.rest.slice(1), reach: f.reach });
+      return this.helpers[i % this.helpers.length].call({ cmd: 'report', id: m.id, card, rest: f.rest.slice(1), reach: f.reach, mode });
     }
     let actEV = null;
     if (m.type === 'player') {
       actEV = [];
-      for (const c of m.children) actEV.push(Float64Array.from((await this.awalk(c, m.player, f.reach[1 - m.player], null, 1, 'ev')).subarray(0, this.H[m.player].n)));
+      for (const c of m.children) actEV.push(Float64Array.from((await this.awalk(c, m.player, f.reach[1 - m.player], null, 1, mode)).subarray(0, this.H[m.player].n)));
     }
     return this.describe(m, f.reach, actEV);
   }

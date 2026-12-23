@@ -41,7 +41,7 @@ async function handle(m) {
   if (m.type === 'equity') { postMessage({ type: 'report', id: m.id, data: boardEquity(m.board, m.weights) }); return; }
   if (m.type === 'report' || m.type === 'values') {
     if (!coord) throw new Error('Nothing solved yet');
-    postMessage({ type: 'report', id: m.id, data: m.type === 'values' ? await coord.rootValuesAsync() : await coord.reportAsync(m.path) });
+    postMessage({ type: 'report', id: m.id, data: m.type === 'values' ? await coord.rootValuesAsync() : await coord.reportAsync(m.path, m.mode) });
     return;
   }
   if (m.type !== 'solve') return;

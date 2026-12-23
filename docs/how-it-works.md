@@ -120,6 +120,29 @@ Splitting the work this way gives exactly the same numbers as solving on one thr
 
 `report` describes one step of the hand: both ranges, and for a decision the strategy, EV and equity of every hand of the player who acts. When no more betting is possible, it gives the part of the pot each player wins. `values` returns the EV and equity of every hand at the start of the spot for **both** players. The two EVs add up to the pot at any point of a solve, which is how the tests check the solver.
 
+## Practice
+
+[`src/ui/practice.js`](../src/ui/practice.js) · [`src/engine/explain.js`](../src/engine/explain.js)
+
+Practice solves one spot and then plays hands on it. The button raised and the big blind called, with the ranges of the preflop table. Your hand and the solver's hand are drawn from those ranges, and the solver plays its hand by its own strategy, with the right chance for every action. A flop is solved to 1% of the pot with bets of 33% and 75% for the button, 75% later, and a raise on the flop. The big blind always checks first on the flop, which is nearly always right after only calling. This keeps the solve to about 1.4 GB. Turn and river spots start after both players checked, and take a moment.
+
+**What a decision costs** is the value of the best choice minus the value of yours. Both are worked out against the solver's strategy, and count on you playing as well as possible afterwards (`report(path, 'br')`). The average strategy can't be used for this. It has hardly learned how to go on after an action it never takes, so it would make that action look too bad: on K♥7♦2♣5♠, by 0.2 to 0.6 bb on average.
+
+A solve is not exact, so small differences mean nothing. An action is good if it is within 1.5% of the pot of the best one, or if the solver takes it at least a quarter of the time. A good action costs nothing. The "best choice" is the good action that the solver takes most, so now and then another one shows a slightly higher value.
+
+**The reasons** use only numbers from the solved spot:
+
+| What is said | Where it comes from |
+|---|---|
+| How often your hand wins | Equity against every hand the other player can have at this point |
+| The price of a call | The call divided by the pot after calling |
+| How often the other player folds | Their strategy after your bet, without the hands that your cards make impossible |
+| A bet is for value or a bluff | Your equity against the hands that don't fold: at least half is value |
+| Why not another size, a raise or a check | The same numbers for that action, and the difference in value |
+| "There is more betting to come" | Your equity is enough for the price, but the value of calling is not |
+
+Equity counts as if nobody bets again. The value of an action includes all later betting, so when the two disagree, the value decides.
+
 ## Push/fold and ICM
 
 [`src/engine/pushfold.js`](../src/engine/pushfold.js) · [`src/engine/icm.js`](../src/engine/icm.js)

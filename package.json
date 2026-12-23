@@ -1,6 +1,6 @@
 {
   "name": "poker-gto-lab",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "description": "A poker GTO solver and study lab for No-Limit Hold'em that runs entirely in the browser.",
   "type": "module",
   "private": true,
