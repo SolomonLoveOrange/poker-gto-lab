@@ -27,7 +27,7 @@ practise against the solver and review your own hands. Free, private, nothing to
 |---|---|
 | 🎯 **Postflop solver** | Solves any flop, turn or river spot with Discounted CFR. Pick bet sizes, see every hand's strategy, EV and equity, and click through the whole game tree, dealing turn and river cards as you go. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
-| 🃏 **Preflop** | Big-blind defence against any opener, including 3-bets, 4-bets and all-ins, from a simplified preflop model. **Calibrate** replaces its fixed position bonus with results measured from real flop solves. |
+| 🃏 **Preflop** | Big-blind defence against any opener, including 3-bets, 4-bets and all-ins, from a simplified preflop model. **Calibrate** replaces its fixed position bonus with results measured from real flop solves. Open any pot that reaches a flop in the postflop solver with one click. |
 | ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
 | 🎮 **Practice** | Play turn and river spots against the solver and see how much EV each decision cost. |
@@ -39,7 +39,7 @@ practise against the solver and review your own hands. Free, private, nothing to
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/preflop.png" alt="Preflop model: big blind defence against a button open"><br><sub><b>Preflop</b>: big-blind defence against a button open</sub></td>
+    <td width="50%"><img src="docs/images/preflop.png" alt="Preflop model: big blind defence against a button open"><br><sub><b>Preflop</b>: big-blind defence against a button open, after calibration</sub></td>
     <td width="50%"><img src="docs/images/pushfold.png" alt="Push/fold ranges at 10 big blinds"><br><sub><b>Push/fold</b>: shove and call ranges at 10 bb, with EV per hand</sub></td>
   </tr>
   <tr>
@@ -96,6 +96,7 @@ The built-in examples, measured on a single thread. Wider ranges and more bet si
 ```
 poker-gto-lab/
 ├── index.html              # the whole app shell and styles
+├── assets/                 # icons and the font
 ├── src/
 │   ├── app.js              # navigation and start-up
 │   ├── storage.js          # saving (browser storage)
@@ -123,7 +124,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 50 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 54 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -131,19 +132,23 @@ Runs 50 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - the memory estimate matches the real tree;
 - in the preflop model both players' shares add up to 1, their EVs add up to the pot, and a fixed edge gives the same answer as before calibration existed;
 - a calibration that was stopped and resumed gives the same result as one that wasn't;
+- the preflop page's default sizes work at every stack depth;
+- the page loads nothing from other servers;
 - 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call);
 - winner-take-all ICM equals chip EV;
 - chips are conserved in every parsed hand history.
 
 Tests run automatically on every push with GitHub Actions.
 
-## Roadmap
+## Known limits
 
-- [x] Calibrate the preflop position edge from real flop solves
-- [ ] Measure 4-bet pots too, and allow raises in calibration flops
-- [ ] Send preflop ranges straight to the postflop solver
-- [ ] More preflop spots (3-bet pots from every position)
-- [ ] Export solved spots and share them by link
+Version 3.1 is the finished version, and no more features are planned. These limits are there by design:
+
+- **Preflop covers the big blind against one opener.** Spots with players still to act would need a different model.
+- **Calibration measures single-raised and 3-bet pots, without raises after the flop.** 4-bet pots keep the fixed position edge. Raises would make many flops several times slower to solve, and in a small test they changed only a few percent of the big blind's hands.
+- **Calibrated numbers are estimates.** How often the big blind folds instead of calling can be several points off. The page shows the uncertainty.
+- **Flop solves need memory**, from under 0.1 GB to more than 1 GB for the usual ranges. Turn and river spots are light.
+- **Saved spots stay in your browser.** They can't be shared by link.
 
 ## Disclaimer
 
@@ -157,4 +162,4 @@ GTO Lab is a **study tool**, meant for use between sessions. Using a solver or a
 
 ## License
 
-[MIT](LICENSE) © 2026 SolomonLoveOrange
+[MIT](LICENSE) © 2026 SolomonLoveOrange. The [Inter](https://github.com/rsms/inter) font is included under the [SIL Open Font License](assets/fonts/OFL.txt).

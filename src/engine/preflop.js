@@ -5,11 +5,26 @@
 //   - bonuses measured from real flop solves (engine/calibrate.js): share = e + x - y.
 // Both players' shares always add up to 1. Folded players' blinds are dead money.
 import { tables } from './pushfold.js';
-import { CLASS_SIZE } from './poker.js';
+import { CLASS_SIZE, rangeToText } from './poker.js';
 
 export const ORDER = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];          // preflop action order (6-max)
 const POST = { SB: 0, BB: 1, UTG: 2, HJ: 3, CO: 4, BTN: 5 };          // postflop order: higher acts later
 const BLIND = { SB: 0.5, BB: 1 };
+
+// Usual raise sizes for a stack, never more than the stack itself
+export function defaultSizes(opener, stack) {
+  const half = x => Math.min(stack, Math.round(x * 2) / 2), open = opener === 'SB' ? 3 : 2.5;
+  const threeBet = half(opener === 'SB' ? open * 3 : Math.round(open * 4.5 * 2) / 2);
+  return { open, threeBet, fourBet: half(threeBet * 2.2) };
+}
+// Sizes must grow, and only an all-in may equal the stack. After an all-in 3-bet the 4-bet size is never used.
+export const sizesOk = s => s.open >= 1 && s.threeBet > s.open && s.threeBet <= s.stack && s.fourBet <= s.stack && (s.fourBet > s.threeBet || s.threeBet === s.stack);
+
+// A pot from flopSpots() as a postflop spot, with both ranges as text. Hands that get there less than 1% of the time are left out.
+export function postflopSpot(f) {
+  const text = cw => rangeToText(cw.map(w => (w < 0.01 ? 0 : +w.toFixed(2))));
+  return { pot: +f.pot.toFixed(2), stack: +f.behind.toFixed(2), oop: text(f.ranges[1 - f.ip]), ip: text(f.ranges[f.ip]) };
+}
 
 // spot: { opener, defender, stack, open, threeBet, fourBet, antes, edge, openRange (169 weights), measured? }
 // measured: { srp?: { x, y }, '3bet'?: { x, y } } with one bonus per hand class. Pots without one use the edge.

@@ -102,7 +102,7 @@ At 10 bb with no antes, the solver gives the well-known equilibrium: the small b
 
 A full preflop-to-river solve needs every flop in memory at once: 1,755 strategically different flops, each a big tree. That's far too much for a browser, so the preflop page uses a model instead:
 
-- The tree starts with an open. The big blind can fold, call, 3-bet or shove. Facing a 3-bet, the opener can fold, call, 4-bet or shove. Facing a 4-bet, the big blind can fold, call or shove.
+- The tree starts with an open. The big blind can fold, call, 3-bet or shove. Facing a 3-bet, the opener can fold, call, 4-bet or shove. Facing a 4-bet, the big blind can fold, call or shove. A raise to 60% of the stack or more is played as an all-in.
 - **All-ins** are scored with exact equity.
 - **When both players see a flop**, postflop play is not solved along with it. With a fixed **Position edge**, each player's share of the pot is estimated from equity *e* plus a bonus for the player in position:
 
@@ -112,6 +112,8 @@ A full preflop-to-river solve needs every flop in memory at once: 1,755 strategi
 - Only big-blind defence is modelled. When other players are still to act behind, a two-player model overstates calling.
 
 The model is solved with DCFR over the 169 classes, and the page reports how close it got for the model (in bb). That number says how well the *model* is solved, not how close the model is to real poker.
+
+**Open in the Postflop solver** takes a pot that reaches the flop and fills in the solver page: both ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out. It starts with one bet size and no raises, so a flop fits in the default memory limit, and you can change the flop and the sizes before solving.
 
 ## Calibrating the preflop model
 

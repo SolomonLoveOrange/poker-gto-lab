@@ -2,16 +2,22 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.1.0] - 2026-12-23
 
 ### Added
 - **Calibrate** on the Preflop page: solves a fixed sample of flops for the single-raised and 3-bet pots, measures how much of the pot each hand really wins, and solves preflop again with those results. Choose Quick (12 flops, 2 rounds), Accurate (24 flops, 3 rounds) or your own flops, rounds and accuracy. It shows the estimated time, progress, the strategy before and after, how uncertain the result is and how much the last round changed it.
 - **Measured** in the Position edge menu. Results are saved for the exact setup (opener, range, sizes, stack and antes).
 - Stop a calibration and go on later: finished flops are kept.
+- **Preflop → solver**: open the single-raised, 3-bet or 4-bet pot in the postflop solver, with both ranges, the pot and the stacks filled in.
 - The solver can return EV and equity at the start of a spot for both players, and take different bet sizes on each street.
-- Tests for calibration and for the real solver threads (50 tests in total).
+- Tests for calibration, the real solver threads, short stacks and the new preflop links (54 tests in total).
+
+### Changed
+- The Inter font is now part of the project, so the app no longer loads anything from other servers.
+- The README lists known limits instead of a roadmap. This is the finished version.
 
 ### Fixed
+- On the Preflop page, the default sizes gave an error with stacks of 25 bb or less.
 - Pressing Stop while a solve was still waiting to start had no effect.
 - After the solver thread crashed, the page waited forever. The next solve now starts a new thread, and a failed solve gives its memory back.
 - With many threads, the solver reserved noticeably more memory than it needed.

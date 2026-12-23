@@ -1,18 +1,18 @@
 // Preflop page: big-blind defence against an open, solved with the preflop model (engine/preflop.js).
 // Calibrate (engine/calibrate.js) replaces the model's fixed position edge with results from real flop solves.
 import { CLASS_NAMES, CLASS_SIZE, parseRange, classWeights } from '../engine/poker.js';
-import { PreflopSolver } from '../engine/preflop.js';
+import { PreflopSolver, defaultSizes, postflopSpot, sizesOk } from '../engine/preflop.js';
 import { FLOP_COUNTS } from '../engine/flop-sample.js';
 import { BETS_TEXT, MIN_COMBOS, PRESETS, calibrate, flopJob, flopRanges, flopSolver, setupKey } from '../engine/calibrate.js';
 import { SolverClient } from '../solver/client.js';
 import { estimate } from '../solver/coordinator.js';
 import { chartText, onChartsChange } from '../open-charts.js';
 import { $, $$, esc, pct, num, signed, drawGrid, miniGrid, actionColors, editRange, combosOf } from './common.js';
-import { solverSettings, solverUse } from './solver.js';
+import { openFlop, solverSettings, solverUse } from './solver.js';
 import { local } from '../storage.js';
 
 const OPENERS = ['UTG', 'HJ', 'CO', 'BTN', 'SB'];
-const POT_NAMES = { srp: 'Single-raised pot', '3bet': '3-bet pot' };
+const POT_NAMES = { srp: 'Single-raised pot', '3bet': '3-bet pot' };   // the pots calibration measures
 let solver = null, path = [], crumbs = [], view = 'strategy', pinned = null, hover = null, rep = null, openText = null;
 let compare = null;      // after calibration: { before, after, rec } with both solved models
 let run = null;          // the calibration in progress: { abort, client }
@@ -46,11 +46,8 @@ export function initPreflop() {
 }
 const currentOpen = () => openText || chartText($('#pfOpener').value);
 function defaults() {
-  const o = $('#pfOpener').value, S = +$('#pfStackP').value || 100;
-  const open = o === 'SB' ? 3 : 2.5;
-  $('#pfOpen').value = open;
-  $('#pfTB').value = o === 'SB' ? Math.round(open * 3) : Math.round(open * 4.5 * 2) / 2;
-  $('#pfFB').value = Math.min(S, Math.round(+$('#pfTB').value * 2.2 * 2) / 2);
+  const d = defaultSizes($('#pfOpener').value, +$('#pfStackP').value || 100);
+  $('#pfOpen').value = d.open; $('#pfTB').value = d.threeBet; $('#pfFB').value = d.fourBet;
 }
 function renderRange() {
   const el = $('#pfRange');
@@ -64,7 +61,7 @@ function renderRange() {
 // 4-bet pots, and pots that were not measured, then use the edge that calibration started from.
 function readSpot() {
   const spot = { opener: $('#pfOpener').value, defender: 'BB', stack: +$('#pfStackP').value, open: +$('#pfOpen').value, threeBet: +$('#pfTB').value, fourBet: +$('#pfFB').value, antes: +$('#pfAnte').value };
-  if (!(spot.stack > spot.fourBet && spot.fourBet > spot.threeBet && spot.threeBet > spot.open && spot.open >= 1)) throw new Error('Sizes must grow: open < 3-bet < 4-bet < stack.');
+  if (!sizesOk(spot)) throw new Error('Sizes must grow: open < 3-bet < 4-bet, and none can be more than the stack.');
   spot.openRange = classWeights(parseRange(currentOpen()));
   if (!spot.openRange.some(x => x > 0)) throw new Error('The opening range is empty.');
   const rec = results()[setupKey(spot)], menu = $('#pfEdge').value;
@@ -230,7 +227,19 @@ function drawResult(rec) {
 }
 
 // ---------------- the strategy ----------------
-function show() { rep = solver.report(path); draw(); }
+function show() { rep = solver.report(path); draw(); drawSend(); }
+// One button for each pot that reaches a flop: opens it in the postflop solver with both ranges, the pot and the stacks
+function drawSend() {
+  const el = $('#pfSend'), names = { ...POT_NAMES, '4bet': '4-bet pot' }, who = `${solver.spot.opener} vs BB`;
+  const pots = solver.flopSpots().map(f => ({ kind: f.kind, ...postflopSpot(f) })).filter(p => p.stack > 0 && p.oop && p.ip);
+  el.hidden = !pots.length;
+  el.innerHTML = '<span class="mute small">Open in the Postflop solver:</span>' + pots.map((p, i) => `<button type="button" class="ghost sm" data-i="${i}">${names[p.kind]} · ${num(p.pot, 1)} bb ›</button>`).join('') + '<span class="err" role="alert"></span>';
+  $$('button', el).forEach(b => b.onclick = () => {
+    if (solverUse().busy) { $('.err', el).textContent = 'The Postflop solver is still solving. Stop it first.'; return; }
+    const p = pots[+b.dataset.i], bet = p.kind === '3bet' ? '50' : '33'; // one size keeps a flop small; 50% gets most 3-bet stacks in by the river
+    openFlop({ ...p, ob: bet, ib: bet, rs: '', mr: 0, ai: false }, `Ranges from the Preflop page: ${who}, ${names[p.kind].toLowerCase()}. Pick a flop, then press Solve.`);
+  });
+}
 function draw() {
   if (!rep) return;
   const names = [solver.spot.opener, 'BB'];
