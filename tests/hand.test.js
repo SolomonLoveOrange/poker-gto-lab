@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { CLASS_SIZE, classWeights, parseCard, parseCards, parseRange } from '../src/engine/poker.js';
+import { CLASS_SIZE, COMBOS, classWeights, parseCard, parseCards, parseRange } from '../src/engine/poker.js';
 import { Solver, buildTree, makeHands, parseSizes } from '../src/engine/postflop.js';
 import { STACK, buildTable, decodeTable, flopSpot, rangesAt } from '../src/engine/table.js';
 import { estimate } from '../src/solver/coordinator.js';
-import { EXAMPLES, RAISES, SIZES, spotJob } from '../src/ui/setup.js';
+import { BET_SIZES, EXAMPLES, LATER, RAISES, SIZES, flopSizes, spotJob } from '../src/ui/setup.js';
 
 const table = decodeTable(buildTable(), new Uint8Array(gunzipSync(readFileSync(new URL('../data/table6.bin', import.meta.url)))));
 const walk = (n, ...labels) => labels.reduce((x, l) => x.children[x.actions.findIndex(q => q.label.startsWith(l))], n);
@@ -29,17 +29,42 @@ test('every flop two players reach carries the right pot, stacks, order and rang
   assert.deepEqual(flop('Fold', 'Raise', 'Call').names, ['SB', 'BB']);
 });
 
-test('the usual flops fit in the default memory limit, and allowing raises costs more', () => {
-  const need = (pot, raises) => { const { cfg, weights } = spotJob({ ...pot, ...SIZES, ...RAISES[raises][1], board: ['Kh', '7d', '2c'] }); return estimate(cfg, weights).bytes / 1e9; };
-  for (const pot of [flop('Raise', 'Fold', 'Call'), flop('Fold', 'Raise', 'Call'), flop('Raise', 'Fold', '3-bet', 'Call')]) {
-    const [none, onFlop, all] = ['none', 'flop', 'all'].map(r => need(pot, r));
-    assert.ok(none < onFlop && onFlop < all && onFlop < 2, `${none}, ${onFlop}, ${all} GB`);
+test('a flop knows who raised last and how often', () => {
+  const kind = (...l) => { const s = flop(...l); return [s.names[s.raiser], s.level]; };
+  assert.deepEqual(kind('Raise', 'Fold', 'Call'), ['BTN', 1]); assert.deepEqual(kind('Raise', 'Fold', '3-bet', 'Call'), ['BB', 2]);
+  assert.deepEqual(kind('Raise', 'Fold', '3-bet', '4-bet', 'Call'), ['BTN', 3]); assert.deepEqual(kind('Raise', '3-bet', 'Fold', 'Call'), ['SB', 2]);
+});
+
+test('bet sizes on the flop: every pot can be solved, and only the last raiser can bet first with all of them', () => {
+  const all = flopSizes({ raiser: 0 }, BET_SIZES), caller = flopSizes({ raiser: 1 }, [50, 125]);
+  assert.deepEqual([parseSizes(all.ob), parseSizes(all.ib)], [[BET_SIZES, [75], [75]], [BET_SIZES, [75], [75]]]);
+  assert.deepEqual([parseSizes(caller.ob)[0], parseSizes(caller.ib)[0]], [[50], [50, 125]]);
+  const need = (pot, sizes) => { const { cfg, weights } = spotJob({ ...pot, ...flopSizes(pot, sizes), board: ['Kh', '7d', '2c'] }); return estimate(cfg, weights).bytes / 1e9; };
+  const [srp, bet3, bet4] = [flop('Raise', 'Fold', 'Call'), flop('Raise', 'Fold', '3-bet', 'Call'), flop('Raise', 'Fold', '3-bet', '4-bet', 'Call')];
+  assert.ok(need(srp, [33]) < need(srp, [33, 75]) && need(srp, [33, 75]) < 2, 'the most common pot, with two sizes, in the default limit of 2 GB');
+  assert.ok(need(srp, BET_SIZES) < 4 && need(bet3, BET_SIZES) < 2 && need(bet4, BET_SIZES) < 0.2);
+});
+
+test('the turn and river can be solved again with more bet sizes', () => {
+  const pot = flop('Raise', 'Fold', '3-bet', '4-bet', 'Call'), first = solverFor({ ...pot, ...flopSizes(pot, [33]), board: ['Kh', '7d', '2c'] });
+  first.iterate(30);
+  const mean = (r, f) => { let w = 0, x = 0; for (const h of r.hands) if (Number.isFinite(h.ev)) { w += h.weight; x += f(h) * h.weight; } return x / w; };
+  let line = [{ a: 0 }, { a: 0 }], from = first, stack = pot.stack, board = ['Kh', '7d', '2c'];
+  for (const [card, sizes] of [['5s', LATER.turn], ['9h', LATER.river]]) {                          // checked to the next card twice
+    const end = from.report(line), c = parseCard(card), weights = end.combos.map(w => w.map((x, i) => (COMBOS[i].includes(c) ? 0 : x))); assert.equal(end.type, 'chance');
+    end.combos.forEach((w, p) => close(w.reduce((a, b) => a + b), end.ranges[p].reduce((a, b) => a + b), 1e-6, 'combos and hand classes agree'));
+    board = [...board, card]; const s = solverFor({ board, pot: end.pot, stack, weights, ...sizes }); s.iterate(150); assert.ok(s.exploitability() < 1, `${card}: ${s.exploitability()}%`);
+    const old = from.report([...line, { c }]), now = s.report([]);                                 // the same hands and pot, so nearly the same value
+    now.ranges.forEach((r, p) => r.forEach((x, h) => close(x, old.ranges[p][h], 1e-6, 'the same hands')));
+    close(mean(now, h => h.equity), mean(old, h => h.equity), 1e-6, 'equity'); close(mean(now, h => h.ev), mean(old, h => h.ev), 0.05 * end.pot, 'EV');
+    assert.ok(s.report([{ a: 0 }]).actions.filter(a => a.kind === 'bet' || a.kind === 'allin').length >= 4, '33, 50, 75% and all-in with this short stack');
+    from = s; line = [{ a: 0 }, { a: 0 }];
   }
 });
 
 test('one hand can be played from the first decision to the showdown', () => {
   const pot = flop('Raise', 'Fold', '3-bet', '4-bet', 'Call');                                    // a small pot to solve: few hands, short stacks
-  const s = solverFor({ ...pot, ...SIZES, ...RAISES.none[1], board: ['Kh', '7d', '2c'] }), path = [];
+  const s = solverFor({ ...pot, ...SIZES, ...RAISES.none, board: ['Kh', '7d', '2c'] }), path = [];
   s.iterate(3);
   const total = r => r.reduce((a, b) => a + b, 0), play = kind => { const r = s.report(path); path.push({ a: r.actions.findIndex(x => x.kind === kind) }); return s.report(path); };
   let before = s.report([]).ranges.map(total);

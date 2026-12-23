@@ -7,7 +7,7 @@ import { BETS_TEXT, MIN_COMBOS, PRESETS, calibrate, flopJob, flopRanges, flopSol
 import { SolverClient } from '../solver/client.js';
 import { estimate } from '../solver/coordinator.js';
 import { chartText, onChartsChange } from '../open-charts.js';
-import { $, $$, esc, pct, num, signed, drawGrid, miniGrid, actionColors, editRange, combosOf } from './common.js';
+import { $, $$, esc, pct, num, signed, drawGrid, miniGrid, actionColors, actionStyle, editRange, combosOf } from './common.js';
 import { onSettings, solveSeconds, solverSettings } from './setup.js';
 import { playPot, solverUse } from './solver.js';
 import { local } from '../storage.js';
@@ -230,7 +230,7 @@ function show() { rep = solver.report(path); draw(); drawSend(); }
 // One button for each pot that reaches a flop: plays it at the top of the page, with both ranges, the pot and the stacks
 function drawSend() {
   const el = $('#pfSend'), names = { ...POT_NAMES, '4bet': '4-bet pot' }, opener = solver.spot.opener;
-  const pots = solver.flopSpots().map(f => ({ kind: f.kind, names: f.ip === 0 ? ['BB', opener] : [opener, 'BB'], ...postflopSpot(f) })).filter(p => p.stack > 0 && p.oop && p.ip);
+  const pots = solver.flopSpots().map(f => ({ kind: f.kind, level: ['srp', '3bet', '4bet'].indexOf(f.kind) + 1, raiser: (f.ip === 0) === (f.kind === '3bet') ? 0 : 1, names: f.ip === 0 ? ['BB', opener] : [opener, 'BB'], ...postflopSpot(f) })).filter(p => p.stack > 0 && p.oop && p.ip);
   el.hidden = !pots.length;
   el.innerHTML = '<span class="mute small">Play the flop:</span>' + pots.map((p, i) => `<button type="button" class="ghost sm" data-i="${i}">${names[p.kind]} · ${num(p.pot, 1)} bb ›</button>`).join('');
   $$('button', el).forEach(b => b.onclick = () => { const { kind, ...pot } = pots[+b.dataset.i]; playPot(pot); });
@@ -245,7 +245,7 @@ function draw() {
   const acts = rep.actions, cols = actionColors(acts);
   const W = rep.classes.reduce((s, c, i) => s + c.weight * CLASS_SIZE[i], 0);
   const freq = acts.map((a, k) => rep.classes.reduce((s, c, i) => s + c.strat[k] * c.weight * CLASS_SIZE[i], 0) / (W || 1));
-  $('#pfActs').innerHTML = acts.map((a, i) => `<button type="button" class="act" data-a="${i}" style="background:${cols[i]}" ${a.ends ? 'aria-disabled="true"' : ''}>${esc(a.label)}<small>${pct(freq[i])}${a.ends ? '' : ' ›'}</small></button>`).join('');
+  $('#pfActs').innerHTML = acts.map((a, i) => `<button type="button" class="act" data-a="${i}" style="${actionStyle(cols[i])}" ${a.ends ? 'aria-disabled="true"' : ''}>${esc(a.label)}<small>${pct(freq[i])}${a.ends ? '' : ' ›'}</small></button>`).join('');
   $$('#pfActs .act').forEach(b => b.onclick = () => { const a = +b.dataset.a; if (acts[a].ends) return; path = [...path, a]; crumbs = [...crumbs, `${names[rep.player]} ${esc(acts[a].label)}`]; pinned = null; show(); });
   $('#pfBar').innerHTML = freq.map((f, i) => `<span style="width:${f * 100}%;background:${cols[i]}"></span>`).join('');
   $('#pfWho').textContent = `${names[rep.player]} to act · pot ${num(rep.pot, 1)} bb · ${pct(W / 1326, 0)} of hands`;

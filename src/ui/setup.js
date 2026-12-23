@@ -9,11 +9,18 @@ const BTN_OPEN = '22+, A2s+, K2s+, Q4s+, J6s+, T6s+, 96s+, 85s+, 74s+, 64s+, 53s
 // Bet sizes for flops: one per street, so a flop fits in memory (calibration uses the same ones). Without raises on the
 // flop both players bet it far too often, so they are on unless that needs too much memory.
 export const SIZES = { ob: '33 / 75 / 75', ib: '33 / 75 / 75', ai: false };
-export const RAISES = { none: ['No raises, faster but less like real poker', { rs: '', mr: 0 }], flop: ['Raises on the flop', { rs: '60 / / ', mr: 1 }], all: ['Raises on every street', { rs: '60', mr: 1 }] };
+export const RAISES = { none: { rs: '', mr: 0 }, flop: { rs: '60 / / ', mr: 1 } };
+// Hands from the table: choose the sizes on the flop, and get all of them on the turn and river, which are solved again when
+// their card is dealt (see solver.js). Until then the flop solve plays them with one size.
+export const BET_SIZES = [33, 50, 75, 100, 125];
+const ALL = BET_SIZES.join(', ');
+// Someone who only called before the flop rarely bets first, so that player gets one size for it. This saves a quarter of the memory or more.
+export function flopSizes(pot, sizes) { const l = sizes.join(', '); return { ob: `${pot.raiser === 0 ? l : sizes[0]} / 75 / 75`, ib: `${l} / 75 / 75`, ...RAISES.flop, ai: false }; }
+export const LATER = { turn: { ob: ` / ${ALL} / 75`, ib: ` / ${ALL} / 75`, rs: '60', mr: 1, ai: false }, river: { ob: ALL, ib: ALL, rs: '60', mr: 1, ai: false } };
 
 // names: who acts first and last. ob, ib, rs: bet and raise sizes, in % of the pot. mr: most raises in one round. ai: always add all-in.
 export const EXAMPLES = [
-  { name: 'Flop · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c'], pot: 5.5, stack: 97.5, ...SIZES, ...RAISES.flop[1], oop: BB_DEFEND, ip: BTN_OPEN },
+  { name: 'Flop · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c'], pot: 5.5, stack: 97.5, ...SIZES, ...RAISES.flop, oop: BB_DEFEND, ip: BTN_OPEN },
   { name: 'Turn · BTN vs BB after a flop bet and call', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s'], pot: 11, stack: 89, ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: true,
     oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, 98o, 97o, 87o, 76o',
     ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
@@ -25,7 +32,7 @@ export const EXAMPLES = [
   { name: 'Toy · nuts-or-air vs bluff-catcher', board: ['Ts', '8d', '4c', '3h', '2s'], pot: 10, stack: 10, ob: '100', ib: '', rs: '', mr: 0, ai: false, oop: '65, AQ', ip: 'KK' },
 ];
 const CORES = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4) - 1));
-const DEFAULT_SET = { target: 0.5, maxSeconds: 120, memLimit: 2000, threads: CORES };
+const DEFAULT_SET = { target: 0.5, maxSeconds: 300, memLimit: 2000, threads: CORES };
 let S = null, settings = { ...DEFAULT_SET, ...local.get('solverSettings', {}) }, estTimer = null, client = null, play = null;
 const listeners = [];
 
@@ -36,12 +43,17 @@ export const solverInputs = () => (S ? { ...S, ...formValues() } : null);
 export const gb = bytes => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / 1e6)) + ' MB');
 // Rough solve time, from a typical desktop. speed corrects it once this computer has solved something.
 const ITERATIONS = { 2: 35, 1: 50, 0.5: 70, 0.3: 95, 0.1: 200 };
-export function solveSeconds(bytes, target, speed = 1) {
+export function solveSeconds(bytes, target, speed = 1, sizes = 1) {
   const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31;
-  return (3 + (ITERATIONS[target] || 50) * bytes / 1e9 * 4.7 / eff) * speed;
+  return (3 + (ITERATIONS[target] || 50) * bytes / 1e9 * 5.6 / eff) * speed * (1 + 0.15 * (sizes - 1));
 }
 
+// The smallest memory limit in the menu that is enough, in MB, and choosing it
+export const memoryFor = bytes => [...$('#svMem').options].map(o => +o.value).find(mb => bytes <= mb * 1e6);
+export function setMemory(mb) { $('#svMem').value = mb; $('#svMem').dispatchEvent(new Event('change')); }
+
 // A spot as shown on the page -> what the solver needs. Throws a readable error if something is missing.
+// Ranges are text (oop, ip), or the weight of each of the 1326 combos for both players (weights).
 export function spotJob(p) {
   const cards = []; for (const c of p.board) { if (!c) break; cards.push(c); }
   if (cards.length < 3) throw new Error('Pick at least the three flop cards.');
@@ -49,7 +61,7 @@ export function spotJob(p) {
   if (!(p.stack >= 0)) throw new Error('Stack must be 0 or more.');
   const board = parseCards(cards.join('')), bet = p.stack > 0;
   const cfg = { board, pot: p.pot, stack: p.stack, oopBets: bet ? parseSizes(p.ob) : [], ipBets: bet ? parseSizes(p.ib) : [], raises: parseSizes(p.rs), maxRaises: p.mr, addAllIn: !!p.ai && bet, allInAt: 0.67 };
-  const weights = [parseRange(p.oop), parseRange(p.ip)];
+  const weights = p.weights || [parseRange(p.oop), parseRange(p.ip)];
   if (weights.some(w => !removeDead(w, board).some(x => x > 0))) throw new Error('Each range needs at least one hand that fits this board.');
   return { cfg, weights };
 }

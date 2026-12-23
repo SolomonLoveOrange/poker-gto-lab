@@ -251,7 +251,7 @@ const R = {
   any: '22+, A2s+, K2s+, Q2s+, J2s+, T2s+, 92s+, 82s+, 72s+, 62s+, 52s+, 42s+, 32s, A2o+, K2o+, Q2o+, J2o+, T2o+, 92o+, 82o+, 72o+, 62o+, 52o+, 42o+, 32o',
 };
 const STREET_SIZES = {
-  flop: { ...SIZES, ...RAISES.flop[1] },
+  flop: { ...SIZES, ...RAISES.flop },
   turn: { ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: false },
   river: { ob: '33, 75', ib: '33, 75', rs: '60', mr: 1, ai: true },
 };
@@ -270,5 +270,5 @@ function spotFromHand(h, ss) {
   };
   const stack = Math.max(0, Math.min(ss.stack[a], ss.stack[b])), wide = !aggr && ss.street === 'flop'; // nobody raised: both can have anything, and raises would need too much memory
   return { name: `Hand ${h.id} · ${ss.street}`, board: ss.board, pot: Math.round(ss.pot * 10) / 10, stack: Math.round(stack * 10) / 10,
-    oop: rangeFor(oop), ip: rangeFor(ip), names: [h.pos[oop], h.pos[ip]], ...STREET_SIZES[ss.street], ...(wide && RAISES.none[1]) };
+    oop: rangeFor(oop), ip: rangeFor(ip), names: [h.pos[oop], h.pos[ip]], ...STREET_SIZES[ss.street], ...(wide && RAISES.none) };
 }

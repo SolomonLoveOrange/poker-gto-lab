@@ -17,7 +17,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 
 ### [**▶ Try it live**](https://solomonloveorange.github.io/poker-gto-lab/) &nbsp;·&nbsp; [How it works](docs/how-it-works.md) &nbsp;·&nbsp; [Report a bug](https://github.com/SolomonLoveOrange/poker-gto-lab/issues)
 
-<img src="docs/images/solver.png" alt="The solver on a K72 flop: the seats, the cards and the actions so far on top, and the button's strategy for every hand on a 13 by 13 grid" width="100%">
+<img src="docs/images/solver.png" alt="The solver on a K725 turn: the seats, the cards and the actions so far on top, and the button's strategy with five bet sizes for every hand on a 13 by 13 grid" width="100%">
 
 </div>
 
@@ -25,7 +25,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 
 | Tool | What it does |
 |---|---|
-| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. |
+| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100 and 125% of the pot. |
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and bet sizes for each street. Load examples and save spots. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
 | 🛡️ **Big blind tool and Calibrate** | At the bottom of the Solver page: big-blind defence for any stack, sizes and opening range. **Calibrate** measures the value of position from real flop solves. |
@@ -72,7 +72,7 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 
 ## How it works
 
-- **From the flop on:** your computer solves the hand when you deal the flop. Discounted CFR (α = 1.5, β = 0, γ = 2), vectorised over all combos, with exact card removal and a linear-time showdown sweep. Chance nodes deal every turn and river card, so all-ins run out exactly.
+- **From the flop on:** your computer solves the hand when you deal the flop, and solves the turn and the river again with more bet sizes when you deal those cards. Discounted CFR (α = 1.5, β = 0, γ = 2), vectorised over all combos, with exact card removal and a linear-time showdown sweep. Chance nodes deal every turn and river card, so all-ins run out exactly.
 - **Threads:** the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
 - **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
 - **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville).
@@ -89,15 +89,16 @@ The built-in examples, measured on a single thread. Wider ranges and more bet si
 | River (two or three sizes each, one raise) | about 1 MB | under 1 second |
 | Turn (one or two sizes each, one raise) | about 15 MB | about 15 seconds |
 
-A hand that starts before the flop, with raises on the flop allowed, measured on an 8-core Ryzen 7 9700X with 15 threads. This is the default: 0.5% accuracy, 2 GB memory limit.
+A hand that starts before the flop, button against big blind on K♥7♦2♣, measured on an 8-core Ryzen 7 9700X with 15 threads at the default 0.5% accuracy:
 
-| Pot | Memory | Time |
-|---|---|---|
-| Single-raised, button against big blind | 1.3 GB | about 1 minute |
-| 3-bet, button against big blind | 0.5 GB | about 20 seconds |
-| 4-bet, button against big blind | 0.1 GB | 3–6 seconds |
+| Pot | Bet sizes on the flop | Memory | Flop | Turn | River |
+|---|---|---|---|---|---|
+| Single-raised | 33, 75 (default) | 1.8 GB | 84 s | about 4 s | under 1 s |
+| Single-raised | all five | 3.4 GB | about 4 minutes | about 4 s | under 1 s |
+| 3-bet | all five (default) | 1.4 GB | 74 s | about 2 s | about 1 s |
+| 4-bet | all five (default) | 0.1 GB | 6 s | under 1 s | under 1 s |
 
-The biggest of all 713 two-player pots needs about 1.5 GB. The page shows the time and memory before you deal the flop.
+The page picks as many flop sizes as fit your memory limit and solve in about two minutes. It shows the time and memory of each choice before you deal the flop.
 
 **Calibrate** solves many flops of about 1.2 GB each. On an 8-core Ryzen 7 9700X with 15 threads, one takes about 30 seconds: roughly 25 minutes for Quick (12 flops, 2 rounds) and 75 minutes for Accurate (24 flops, 3 rounds). The page estimates the time for your computer, and you can stop and go on later.
 
@@ -135,7 +136,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 65 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 67 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -145,6 +146,7 @@ Runs 65 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - the six-handed table gives the same answer as the big blind model when only two players take part;
 - one hand can be played from the first decision to a showdown, with the right pot, stacks and ranges at every step;
 - all 713 two-player pots carry the right numbers to the flop, and the usual ones fit in memory;
+- solving the turn or river again gives both players the same hands and nearly the same value as before;
 - a calibration that was stopped and resumed gives the same result as one that wasn't;
 - the big blind tool's default sizes work at every stack depth;
 - the page loads nothing from other servers;
@@ -156,15 +158,16 @@ Tests run automatically on every push with GitHub Actions.
 
 ## Known limits
 
-Version 3.3 is the finished version, and no more features are planned. These limits are there by design:
+These limits are there by design:
 
 - **The preflop table has fixed rules:** six players, 100 bb each, no antes, no limping, one raise size per step, and at most three players see a flop.
 - **Its ranges are approximate.** Play after the flop is estimated, using results measured for the button and big blind for every pair of seats. Use them to learn the shape of each range, not exact percentages. Two known weak spots: players facing a 3-bet probably go all-in too often instead of making a 4-bet, and pots with three players are the least certain.
 - **After the flop, two players only.** A hand with three players stops when they reach the flop.
-- **One bet size per street** in hands that start before the flop: 33% of the pot, then 75% and 75%. Raises are on for the flop. You can turn them on for every street, but a big pot then needs several GB. Set up your own spot for other sizes.
+- **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all five sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
+- **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. Raises are always 60% of the pot, once per street. Set up your own spot for anything else.
 - **Calibration measures single-raised and 3-bet pots, without raises after the flop.** 4-bet pots keep the fixed position edge. Raises would make many flops several times slower to solve, and in a small test they changed only a few percent of the big blind's hands.
 - **Calibrated numbers are estimates.** How often the big blind folds instead of calling can be several points off. The page shows the uncertainty.
-- **Flop solves need memory**, from under 0.1 GB to more than 1 GB for the usual ranges. Turn and river spots are light.
+- **Flop solves need memory**, from 0.1 GB to more than 3 GB, depending on the ranges and bet sizes. Turn and river spots are light.
 - **Saved spots stay in your browser.** They can't be shared by link.
 
 ## Disclaimer

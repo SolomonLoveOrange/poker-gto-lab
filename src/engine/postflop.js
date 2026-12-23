@@ -324,12 +324,14 @@ export class Solver {
   }
   // Plain-data description of a node: both ranges (combos left in each hand class) and, for a decision, the strategy,
   // per-action EVs and equity of every hand. When no more betting is possible: how much of the pot each player wins.
+  // Between streets: also the weight left of each of the 1326 combos, so the next street can be solved again with other bet sizes.
   describe(n, reach, actEV) {
     const ranges = reach.map((r, p) => { const w = new Array(169).fill(0); this.H[p].cls.forEach((c, h) => { w[c] += r[h]; }); return w; });
     const base = { type: n.type, board: n.board || this.tree.board, contrib: n.contrib, pot: this.tree.pot + n.contrib[0] + n.contrib[1], ranges };
     if (n.type === 'chance') {
       const allin = n.contrib[0] >= this.tree.stack - 1e-9;
-      return { ...base, cards: n.cards, street: n.street, allin, ...(allin && { share: this.shares(n.board, reach) }) };
+      const combos = reach.map((r, p) => { const w = new Float64Array(1326); this.H[p].idx.forEach((ci, h) => { w[ci] = r[h]; }); return w; });
+      return { ...base, cards: n.cards, street: n.street, allin, combos, ...(allin && { share: this.shares(n.board, reach) }) };
     }
     if (n.type === 'show') return { ...base, share: this.shares(n.board, reach) };
     if (n.type !== 'player') return base;

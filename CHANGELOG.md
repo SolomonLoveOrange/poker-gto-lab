@@ -2,6 +2,20 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.4.0] - 2026-12-23
+
+### Added
+- **Five bet sizes after the flop**: 33, 50, 75, 100 and 125% of the pot. The turn and river always have all five, and are solved again when you deal the card, which takes a few seconds at most on a fast computer.
+- **Choose the sizes on the flop.** The page shows the time and memory of your choice, and can raise the memory limit for you with one click.
+- Raises are now possible on the turn and river of every hand that starts before the flop.
+- Buttons show each bet in bb and in % of the pot.
+- Two more tests (67 in total).
+
+### Changed
+- The menu for raises is gone: one raise per street is always allowed in these hands.
+- Bigger bets have darker reds, with a different shade for each size.
+- The time limit is 5 minutes by default (it was 2).
+
 ## [3.3.0] - 2026-12-23
 
 ### Added

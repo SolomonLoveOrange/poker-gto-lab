@@ -88,8 +88,10 @@ export function rangesAt(x) {
   return r;
 }
 // Two players see the flop: the pot, the money behind and both ranges, ready for the postflop solver.
-// seats and names: the player who acts first after the flop, then the other one.
+// seats and names: the player who acts first after the flop, then the other one. raiser: which of them raised last (0 or 1).
+// level: 1 = single-raised, 2 = 3-bet, 3 = 4-bet pot.
 export function flopSpot(e) {
   const ip = POST[e.alive[1]] > POST[e.alive[0]] ? 1 : 0, seats = [e.alive[1 - ip], e.alive[ip]], r = rangesAt(e);
-  return { ...postflopSpot({ pot: e.pot, behind: STACK - e.c[seats[0]], ranges: e.alive.map(p => r[p]), ip }), seats, names: seats.map(p => SEATS[p]) };
+  let c = e, n = e.parent; while (n.actions[n.children.indexOf(c)].kind !== 'raise') { c = n; n = n.parent; }
+  return { level: e.level, raiser: seats.indexOf(n.player), ...postflopSpot({ pot: e.pot, behind: STACK - e.c[seats[0]], ranges: e.alive.map(p => r[p]), ip }), seats, names: seats.map(p => SEATS[p]) };
 }

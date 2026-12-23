@@ -33,12 +33,22 @@ The Solver page is one hand. The page keeps a list of everything that happened (
 
 1. **Before the flop** every decision is looked up in the [preflop table](#the-preflop-table).
 2. **When two players see the flop**, the page takes both ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out.
-3. **When you deal the flop**, the [postflop solver](#the-postflop-solver) solves it to the river, for every turn and river card at once.
-4. **After that** every step is looked up in the solved tree. Going back and dealing the same flop again uses the same result.
+3. **When you deal the flop**, the [postflop solver](#the-postflop-solver) solves it to the river, for every turn and river card at once. Every decision on the flop is then looked up in the solved tree.
+4. **When you deal the turn or the river**, that street is solved again with more bet sizes, using the hands both players still have at that point. This takes seconds. Going back keeps the solved flop, turn and river, so nothing is solved twice.
 
 The two parts are solved separately, so they are not one equilibrium: before the flop, the value of seeing a flop is an estimate.
 
-**Bet sizes.** Each street has one size: 33% of the pot on the flop, then 75% and 75%. Raises (60% of the pot) are allowed on the flop. This matters a lot. Button against big blind on K♥7♦2♣, solved with the same ranges to about 0.5% of the pot:
+**Bet sizes.** Both players can bet 33, 50, 75, 100 or 125% of the pot. The problem is memory: every size makes a new branch, and each branch goes on over 49 turn cards and 48 river cards. All five sizes on all three streets would need far more than a browser has. So the page splits the work:
+
+- **On the flop** you choose the sizes. The page starts with as many as fit your memory limit and solve in about two minutes. A player who only called before the flop gets one size for betting first, because that player rarely does. In this solve, the turn and river have one size, 75%. More flop sizes cost time but often change little: button against big blind on K♥7♦2♣, the big blind's EV is 2.25 bb with two sizes (84 seconds) and 2.25 bb with all five (about 4 minutes).
+- **On the turn** all five sizes are there. Only one turn card has to be solved, so this needs at most about 0.3 GB. The river inside this solve has one size, 75%.
+- **On the river** all five sizes are there too.
+
+A bet of more than two thirds of the stack becomes all-in, so with short stacks some sizes fall together.
+
+**Is it right to solve a street again?** The new solve starts from the hands both players would have if they played the last solve exactly, with the same pot and stacks. With the same sizes it must therefore give about the same value, and it does. In a 4-bet pot on K♥7♦2♣ 5♠, after two checks, the big blind's EV is 8.0 bb in the flop solve and 8.9 bb when the turn is solved again with the same size, a difference of 1.7% of the pot. The flop solve is less exact on any one turn card, because its accuracy is measured over all of them. With all five sizes the EV is 8.4 bb. What it can't do is change the past: the flop strategy was worked out for one size on the turn, so a player might play the flop slightly differently when knowing about the other sizes.
+
+**Raises** (60% of the pot, once per street) are always allowed on the flop in these hands. This matters a lot. Button against big blind on K♥7♦2♣, solved with the same ranges and one bet size per street (33%, 75%, 75%) to about 0.5% of the pot:
 
 | Raises allowed | Big blind bets first | Button bets after a check | Memory |
 |---|---|---|---|
@@ -46,7 +56,7 @@ The two parts are solved separately, so they are not one equilibrium: before the
 | On the flop | 7% | 62% | 1.3 GB |
 | On every street | 13% | 68% | 3.5 GB |
 
-Without raises nobody can punish a bet, so both players bet far too often. How often a player bets is the least certain number, because many hands win almost the same either way: solved further, to 0.25%, the big blind bets first 4% of the time with raises on the flop. The page offers all three choices and shows the time and memory of each.
+Without raises nobody can punish a bet, so both players bet far too often. How often a player bets is the least certain number, because many hands win almost the same either way: solved further, to 0.25%, the big blind bets first 4% of the time with raises on the flop. The turn and river get their raises when they are solved again.
 
 ## The postflop solver
 
