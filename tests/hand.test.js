@@ -7,7 +7,7 @@ import { CLASS_SIZE, COMBOS, classWeights, parseCard, parseCards, parseRange } f
 import { Solver, buildTree, makeHands, parseSizes } from '../src/engine/postflop.js';
 import { STACK, buildTable, decodeTable, flopSpot, rangesAt } from '../src/engine/table.js';
 import { estimate } from '../src/solver/coordinator.js';
-import { BET_SIZES, EXAMPLES, RAISES, SIZES, flopSizes, laterSizes, namesWith, picksOf, spotJob, textOf } from '../src/ui/setup.js';
+import { BET_SIZES, FIRST_SPOT, RAISES, SIZES, flopSizes, laterSizes, namesWith, picksOf, spotJob, textOf } from '../src/ui/setup.js';
 
 const table = decodeTable(buildTable(), new Uint8Array(gunzipSync(readFileSync(new URL('../data/table6.bin', import.meta.url)))));
 const walk = (n, ...labels) => labels.reduce((x, l) => x.children[x.actions.findIndex(q => q.label.startsWith(l))], n);
@@ -103,10 +103,10 @@ test('the buttons of your own spot give the solver the right sizes', () => {
   assert.deepEqual(lists(textOf(all, 1)), [[[], [33, 125], [75]], [[], BET_SIZES, [75]], [[], [60], [60]]]);
   assert.deepEqual(lists(textOf(all, 2)), [[[], [], [33, 125]], [[], [], BET_SIZES], [[], [], [60]]]);
   for (const street of [0, 1, 2]) for (const picks of [all, some]) assert.deepEqual(picksOf(textOf(picks, street), street), picks);
-  for (const x of EXAMPLES) {
-    const street = x.board.length - 3, p = picksOf(x, street), { cfg, weights } = spotJob({ ...x, ...textOf(p, street) });
-    assert.ok(p.ob.length > 0 && [...p.ob, ...p.ib].every(s => BET_SIZES.includes(s)), x.name);
-    assert.ok(estimate(cfg, weights).bytes < 2e9, x.name);
+  const first = picksOf(FIRST_SPOT, 0); assert.ok(first.ob.length > 0 && [...first.ob, ...first.ib].every(s => BET_SIZES.includes(s)));
+  for (const cards of [[], ['5s'], ['5s', '9h']]) { // the first spot, also with a turn and a river card added
+    const { cfg, weights } = spotJob({ ...FIRST_SPOT, board: [...FIRST_SPOT.board, ...cards], ...textOf(first, cards.length) });
+    assert.ok(estimate(cfg, weights).bytes < 2e9, `fits in the default memory limit with ${cards.length} more cards`);
   }
   assert.deepEqual(picksOf({ ob: '10 / 50 / 75', ib: '33 / 75', rs: '50', mr: 2 }, 1), { ob: [50], ib: [], raises: true, ai: false }, 'an older saved spot');
   assert.deepEqual(laterSizes('river', textOf({ ...some, ob: [100], ib: [] }, 0)), { ob: BET_SIZES.join(', '), ib: '', rs: '', mr: 0, ai: true }, 'someone who may not bet or raise can not do it later either');
@@ -120,8 +120,7 @@ test('choosing an opening chart also changes the name of the player', () => {
   assert.deepEqual(namesWith(['UTG+1', 'BTN'], 1, 'CO'), ['UTG+1', 'CO'], 'seats of bigger tables are left alone');
 });
 
-test('the examples on the page can be solved', () => {
-  for (const x of EXAMPLES) { const { cfg, weights } = spotJob(x); assert.ok(estimate(cfg, weights).bytes < 2e9, x.name); }
-  assert.throws(() => spotJob({ ...EXAMPLES[2], board: ['Kh', '7d', null, null, null] }), /three flop cards/);
-  assert.throws(() => spotJob({ ...EXAMPLES[2], oop: 'KhKd', board: ['Kh', '7d', '2c', '5s', '9h'] }), /at least one hand/);
+test('a spot that is not complete says what is missing', () => {
+  assert.throws(() => spotJob({ ...FIRST_SPOT, board: ['Kh', '7d', null, null, null] }), /three flop cards/);
+  assert.throws(() => spotJob({ ...FIRST_SPOT, oop: 'KhKd', board: ['Kh', '7d', '2c', '5s', '9h'] }), /at least one hand/);
 });

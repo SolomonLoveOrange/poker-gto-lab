@@ -26,7 +26,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 | Tool | What it does |
 |---|---|
 | 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100 and 125% of the pot. |
-| 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Load examples and save spots. |
+| 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Save spots to open them again. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
 | ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
@@ -81,7 +81,7 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 
 ### Typical solve times
 
-The built-in examples, measured on a single thread. Wider ranges and more bet sizes make trees bigger; more threads make them faster.
+Two spots that start on a later street, measured on a single thread. Wider ranges and more bet sizes make trees bigger; more threads make them faster.
 
 | Spot | Memory | Time to within about 1% of the pot |
 |---|---|---|

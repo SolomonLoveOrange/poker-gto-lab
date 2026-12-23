@@ -163,10 +163,9 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
   </div>
   <p class="mute small" style="margin:16px 0 0">Six players, 100 bb each, no antes. The ranges before the flop come from a simplified model: good for learning how each seat plays, not for exact percentages. From the flop on, your computer solves the hand for the two players left.</p>
 
-  <details class="adv" id="svOwn" style="margin-top:24px"><summary>Set up your own spot, examples and saved spots</summary>
+  <details class="adv" id="svOwn" style="margin-top:24px"><summary>Set up your own spot and saved spots</summary>
     <form class="panel own" id="svForm" autocomplete="off">
       <div>
-        <label>Examples<select id="svExample"></select></label>
         <div><div class="row between"><label>Board</label><span class="mute small" id="svStreet"></span></div><div class="slots" id="svBoard" style="margin-top:6px"></div></div>
         <div class="two"><label>Pot (bb)<input id="svPot" type="number" min="0.5" step="any"></label><label>Stack behind (bb)<input id="svStack" type="number" min="0" step="any"></label></div>
         <button type="submit" class="primary" id="svGo">Solve this spot</button>

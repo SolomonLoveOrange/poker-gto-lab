@@ -36,18 +36,8 @@ export function textOf(picks, street) {
 export const pickButtons = (options, on) => options.map(x => `<button type="button" class="ghost sm" data-x="${x}" aria-pressed="${on.includes(x)}">${x}</button>`).join('');
 
 // names: who acts first and last. ob, ib, rs: bet and raise sizes, in % of the pot. mr: most raises in one round. ai: always add all-in.
-export const EXAMPLES = [
-  { name: 'Flop · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c'], pot: 5.5, stack: 97.5, ...SIZES, ...RAISES.flop, oop: BB_DEFEND, ip: BTN_OPEN },
-  { name: 'Turn · BTN vs BB after a flop bet and call', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s'], pot: 11, stack: 89, ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: true,
-    oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, 98o, 97o, 87o, 76o',
-    ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
-  { name: 'River · BTN vs BB single-raised pot', names: ['BB', 'BTN'], board: ['Kh', '7d', '2c', '5s', '9h'], pot: 11, stack: 89, ob: '33, 75', ib: '33, 75, 125', rs: '60', mr: 1, ai: true,
-    oop: 'K2s-K9s, K2o-K9o, 99:0.5, 77:0.5, 55:0.5, 22:0.5, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, A2s:0.5, Q9s, Q7s, J9s, J7s, T9s, T7s, 98s, 97s, 87s, 86s, 76s, 75s, 65s, 64s, 54s, 43s, A9o, A7o, Q9o, J9o, T9o, 98o, 97o, 87o, 76o, 65o',
-    ip: 'KTs-KQs:0.4, K9s, KTo-KQo:0.5, 99:0.3, 88, 66, 44, 33, A9s, A7s, A5s, A4s, A3s, QJs, QTs, Q9s, JTs, J9s, T9s, T8s, 98s, 87s, 86s, 76s, 64s, A9o, A7o, 98o, 87o, 76o' },
-  { name: 'River · 3-bet pot, SB vs BTN', names: ['SB', 'BTN'], board: ['Ad', 'Tc', '6s', '3h', '3c'], pot: 36, stack: 82, ob: '33, 75, 125', ib: '50, 100', rs: '50', mr: 1, ai: false,
-    oop: 'AA:0.5, KK, QQ, JJ, AKs, AKo, AQs, AJs, ATs, A5s, A4s, KQs, KJs, QJs, JTs, T9s, 98s:0.5, 66:0.3', ip: 'TT, 99, 88, 77, 66, AQs, AQo, AJs, AJo:0.5, ATs, KQs, KJs, QJs, JTs, T9s, 98s, 87s' },
-  { name: 'Toy · nuts-or-air vs bluff-catcher', board: ['Ts', '8d', '4c', '3h', '2s'], pot: 10, stack: 10, ob: '100', ib: '', rs: '', mr: 0, ai: false, oop: '65, AQ', ip: 'KK' },
-];
+// The spot the form starts with, until you solve one of your own
+export const FIRST_SPOT = { names: ['BB', 'BTN'], board: ['Kh', '7d', '2c'], pot: 5.5, stack: 97.5, ...SIZES, ...RAISES.flop, oop: BB_DEFEND, ip: BTN_OPEN };
 const CORES = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4) - 1));
 const DEFAULT_SET = { target: 0.5, maxSeconds: 300, memLimit: 2000, threads: CORES };
 const STREETS = ['flop', 'turn', 'river'];
@@ -87,11 +77,9 @@ export function spotJob(p) {
 // solver: the page's SolverClient. onPlay(spot): solve this spot and show it as a hand.
 export function initSetup({ solver, onPlay, restore }) {
   client = solver; play = onPlay;
-  $('#svExample').innerHTML = '<option value="">Load an example…</option>' + EXAMPLES.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('');
-  $('#svExample').onchange = e => { const p = EXAMPLES[+e.target.value]; e.target.value = ''; if (p) { fill(p); submit(); } };
   const edited = (k, key) => (text, seat) => { S[key] = text; if (seat) S.names = namesWith(S.names, k, seat); renderRanges(); renderSizes(); };
-  $('#svOOP').onclick = () => editRange('Range of the player who acts first', S.oop, edited(0, 'oop'));
-  $('#svIP').onclick = () => editRange('Range of the player who acts last', S.ip, edited(1, 'ip'));
+  $('#svOOP').onclick = () => editRange(rangeLabel(0), S.oop, edited(0, 'oop'));
+  $('#svIP').onclick = () => editRange(rangeLabel(1), S.ip, edited(1, 'ip'));
   $('#svForm').addEventListener('submit', e => { e.preventDefault(); submit(); });
   $('#svForm').addEventListener('input', () => queueEstimate());
   $('#svSave').onclick = saveForm;
@@ -101,7 +89,7 @@ export function initSetup({ solver, onPlay, restore }) {
     $(id).value = now[key]; if (!$(id).value) $(id).value = DEFAULT_SET[key];          // a saved value the menu no longer has
     $(id).onchange = () => { settings = Object.fromEntries(Object.entries(menus).map(([k, m]) => [k, +$(m).value])); local.set('solverSettings', settings); queueEstimate(); listeners.forEach(fn => fn()); };
   }
-  fill(restore || local.get('solverInputs3', null) || EXAMPLES[2]);
+  fill(restore || local.get('solverInputs3', null) || FIRST_SPOT);
   $('#svOwn').ontoggle = () => { if ($('#svOwn').open) queueEstimate(); };
   refreshSaved();
 }
@@ -151,14 +139,15 @@ function renderBoard() {
   const n = boardCards().length;
   $('#svStreet').textContent = n >= 3 ? ['Starts on the flop', 'Starts on the turn', 'Starts on the river'][n - 3] : 'Pick at least the flop';
 }
+const rangeLabel = k => `Hands ${S.names?.[k] || ['the first player', 'the last player'][k]} can still have on the ${STREETS[startStreet()]}`;
 function renderRanges() {
   let dead = [];
   try { dead = parseCards(boardCards().join('')); } catch { /* shown on solve */ }
-  for (const [id, label, txt, k] of [['svOOP', 'Acts first', S.oop, 0], ['svIP', 'Acts last', S.ip, 1]]) {
+  for (const [id, order, txt, k] of [['svOOP', 'Acts first', S.oop, 0], ['svIP', 'Acts last', S.ip, 1]]) {
     const el = $('#' + id);
     let cw, n = 0;
     try { const w = parseRange(txt); cw = classWeights(w); n = removeDead(w, dead).reduce((a, b) => a + b, 0); } catch { cw = new Float64Array(169); }
-    el.innerHTML = `<div class="mg"></div><div><b>${label}${S.names?.[k] ? ` · ${esc(S.names[k])}` : ''}</b><span>${n.toFixed(0)} combos · ${(combosOf(cw) / 13.26).toFixed(0)}% of hands</span></div><span class="mute small">Edit</span>`;
+    el.innerHTML = `<div class="mg"></div><div><b>${esc(rangeLabel(k))}</b><span>${order} · ${n.toFixed(0)} combos · ${(combosOf(cw) / 13.26).toFixed(0)}% of hands</span></div><span class="mute small">Edit</span>`;
     miniGrid($('.mg', el), cw);
   }
 }

@@ -2,6 +2,14 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.8.0] - 2026-12-23
+
+### Removed
+- **The examples menu** in your own spot. The form starts with a normal flop, button against big blind, that you can change. To start from any other hand, play it at the top of the page and press "Edit or save this spot".
+
+### Changed
+- The ranges in your own spot say what they are: the hands a player can still have on the street the spot starts on, such as "Hands BB can still have on the river". An opening chart is only right for a player who opened and is now on the flop.
+
 ## [3.7.0] - 2026-12-23
 
 ### Changed
