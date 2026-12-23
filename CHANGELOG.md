@@ -2,6 +2,15 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.6.0] - 2026-12-23
+
+### Added
+- **Memory limits of 12 and 16 GB** in Solver settings, for big spots you set up yourself. 16 GB is the most Chrome gives one tab. Tested up to a 9.3 GB solve.
+
+### Changed
+- Solver settings explain what the memory limit does and how much RAM it needs.
+- Memory is reserved in slightly smaller blocks, so that more of Chrome's 16 GB can be used.
+
 ## [3.5.0] - 2026-12-23
 
 ### Removed

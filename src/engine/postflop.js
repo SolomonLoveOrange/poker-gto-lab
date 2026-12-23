@@ -116,7 +116,9 @@ export function treeBytes(node, n0, n1) {
 }
 
 // ---------------- solver ----------------
-const POOL = 1 << 22;   // floats per storage block (16 MB, so many threads don't each waste a big half-empty block)
+// Floats per storage block: 16 MB, so many threads don't each waste a big half-empty block. Slightly less, because Chrome
+// rounds a block up to whole steps of 2 MB with its own data included, and all blocks of a tab must fit in 16 GB.
+const POOL = (1 << 22) - (1 << 14);
 export class Solver {
   constructor(tree, hands) {
     this.tree = tree; this.H = hands; this.t = 0;

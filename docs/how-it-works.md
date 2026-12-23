@@ -111,7 +111,8 @@ flowchart LR
 - The solver thread keeps the **first street** in a `Coordinator`. Each chance node at the end of that street is a "stub".
 - Everything after a stub is split between **helper threads** by card: with K helpers, helper *k* owns the subtrees for cards *k*, *k + K*, *k + 2K*… Each helper builds and stores only its own part of the tree.
 - On every iteration the coordinator walks the first street and, at each stub, asks every helper for its share of the values. Then it adds the shares together.
-- Before solving, `estimate()` builds the tree shape without allocating it, so the page can show the memory needed and refuse spots that don't fit your memory limit.
+- Before solving, `estimate()` builds the tree shape without allocating it, so the page can show the memory needed and refuse spots that don't fit your memory limit. This counts the strategy tables. The threads and the tree itself take 2 to 3 GB more on big flops: a 9.3 GB solve used 11.8 GB in Chrome.
+- Chrome keeps the arrays of a whole tab, with all its threads, in one space of 16 GB. That is why the memory limit goes up to 16 GB.
 
 Splitting the work this way gives exactly the same numbers as solving on one thread. The tests check this.
 

@@ -156,7 +156,7 @@ These limits are there by design:
 - **After the flop, two players only.** A hand with three players stops when they reach the flop.
 - **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all five sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
 - **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. Raises are always 60% of the pot, once per street. Set up your own spot for anything else.
-- **Flop solves need memory**, from 0.1 GB to more than 3 GB, depending on the ranges and bet sizes. Turn and river spots are light.
+- **Flop solves need memory**, from 0.1 GB to about 6 GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB, the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
 - **Saved spots stay in your browser.** They can't be shared by link.
 
 ## Disclaimer
