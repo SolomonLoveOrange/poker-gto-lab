@@ -12,10 +12,11 @@ import { local } from '../storage.js';
 const NAMES = ['Big blind', 'Button'], THEM = ['the big blind', 'the button'], STREETS = ['flop', 'turn', 'river'];
 // Bet sizes per starting street: few, so that a decision is easy to remember. The big blind always checks the flop first, as it nearly always should.
 const SIZES = {
-  flop: { ob: ' / 75 / 75', ib: '33, 75 / 75 / 75', rs: '60 / / ', mr: 1 },
-  turn: { ob: '50, 100', ib: '50, 100', rs: '60', mr: 1 },
-  river: { ob: '50, 100', ib: '50, 100', rs: '60', mr: 1 },
+  flop: { ob: ' / 75 / 75', ib: '33, 75, 150 / 75 / 75', rs: '60 / / ', mr: 1 },
+  turn: { ob: '50, 100, 150', ib: '50, 100, 150', rs: '60', mr: 1 },
+  river: { ob: '50, 100, 150', ib: '50, 100, 150', rs: '60', mr: 1 },
 };
+const FEWER = ['33, 75 / 75 / 75', '33 / 75 / 75'];                               // on the flop, for a small memory limit
 const TARGET = 1, SECONDS = { flop: 150, turn: 60, river: 20 };                  // % of the pot away from perfect; the longest wait
 let client = null, spot = null, G = null, busy = false;
 let street = local.get('practiceStreet', 'river'), solved = null;                // solved: { street, board, weights }
@@ -59,9 +60,9 @@ async function solve(st) {
   spot ??= await startSpot();
   const job = ib => spotJob({ ...spot, ...SIZES[st], ...(ib && { ib }), ai: false, board: board.map(cardStr) }), set = solverSettings();
   client ??= new SolverClient();
-  let { cfg, weights } = job(), e = await client.estimate(cfg, weights), first = null;
-  if (st === 'flop' && e.bytes > set.memLimit * 1e6) { ({ cfg, weights } = job('33 / 75 / 75')); e = await client.estimate(cfg, weights); } // one size less for a small memory limit
-  const about = st === 'flop' ? `This takes about ${wait(Math.min(solveSeconds(e.bytes, TARGET, speed(), 2), SECONDS.flop))} and ${gb(e.bytes)} of memory. Then you can play many hands on this flop without waiting.` : 'This takes a few seconds.';
+  let { cfg, weights } = job(), e = await client.estimate(cfg, weights), sizes = 3, first = null;
+  if (st === 'flop') for (const ib of FEWER) if (e.bytes > set.memLimit * 1e6) { ({ cfg, weights } = job(ib)); e = await client.estimate(cfg, weights); sizes--; }
+  const about = st === 'flop' ? `This takes about ${wait(Math.min(solveSeconds(e.bytes, TARGET, speed(), sizes), SECONDS.flop))} and ${gb(e.bytes)} of memory. Then you can play many hands on this flop without waiting.` : 'This takes a few seconds.';
   $('#prBoard').innerHTML = board.map(c => cardHTML(cardStr(c), 'lg')).join('');
   say(`Solving this ${st}…`, `${about}</p><div class="prog" style="margin:12px 0 8px"><span id="prProg"></span></div><p class="mute small" id="prStatus">Getting ready…`);
   await client.solve(cfg, weights, { threads: set.threads, memLimit: set.memLimit, maxSeconds: SECONDS[st], target: TARGET, maxIters: 3000 }, p => {

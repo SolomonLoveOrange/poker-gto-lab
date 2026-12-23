@@ -17,7 +17,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 
 ### [**▶ Try it live**](https://solomonloveorange.github.io/poker-gto-lab/) &nbsp;·&nbsp; [How it works](docs/how-it-works.md) &nbsp;·&nbsp; [Report a bug](https://github.com/SolomonLoveOrange/poker-gto-lab/issues)
 
-<img src="docs/images/solver.png" alt="The solver on a K725 turn: the seats, the cards and the actions so far on top, and the button's strategy with five bet sizes for every hand on a 13 by 13 grid" width="100%">
+<img src="docs/images/solver.png" alt="The solver on a K725 turn: the seats, the cards and the actions so far on top, and the button's strategy with six bet sizes for every hand on a 13 by 13 grid" width="100%">
 
 </div>
 
@@ -25,10 +25,10 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 
 | Tool | What it does |
 |---|---|
-| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100 and 125% of the pot. |
+| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot. |
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Save spots to open them again. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
-| ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
+| ♠️ **Push/fold + ICM** | Which hands go all-in from each seat with a short stack, and which hands call, in chip EV or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
 | 🎮 **Practice** | Play hands from the flop, turn or river against the solver. After each decision you see what it cost and why, in plain words. |
 | 🧠 **Trainer** | Quick drills for opens, shoves, calls and ICM spots, with a streak counter and a list of your mistakes. |
@@ -40,7 +40,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 <table>
   <tr>
     <td width="50%"><img src="docs/images/preflop.png" alt="The start of a hand: the big blind facing a button raise"><br><sub><b>Solver</b>: a hand starts before the flop, one decision at a time</sub></td>
-    <td width="50%"><img src="docs/images/pushfold.png" alt="Push/fold ranges at 10 big blinds"><br><sub><b>Push/fold</b>: shove and call ranges at 10 bb, with EV per hand</sub></td>
+    <td width="50%"><img src="docs/images/pushfold.png" alt="Push/fold: the button goes all-in with 10 big blinds, and the big blind calls"><br><sub><b>Push/fold</b>: who goes all-in at 10 bb, and who calls, with EV per hand</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/practice.png" alt="Practice mode: a decision on the flop, with what each choice makes and the reasons"><br><sub><b>Practice</b>: play against the solver and learn why</sub></td>
@@ -74,7 +74,7 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 - **From the flop on:** your computer solves the hand when you deal the flop, and solves the turn and the river again with more bet sizes when you deal those cards. Discounted CFR (α = 1.5, β = 0, γ = 2), vectorised over all combos, with exact card removal and a linear-time showdown sweep. Chance nodes deal every turn and river card, so all-ins run out exactly.
 - **Threads:** the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
 - **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
-- **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville).
+- **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville). From the earlier seats, up to two players can call.
 - **Before the flop:** the answers for the six-player table are solved in advance. All-ins use exact equity, and pots that reach the flop are shared by equity plus a bonus for position, measured per hand by solving a sample of flops.
 
 👉 The full write-up, with diagrams, is in **[docs/how-it-works.md](docs/how-it-works.md)**.
@@ -92,10 +92,10 @@ A hand that starts before the flop, button against big blind on K♥7♦2♣, me
 
 | Pot | Bet sizes on the flop | Memory | Flop | Turn | River |
 |---|---|---|---|---|---|
-| Single-raised | 33, 75 (default) | 1.8 GB | 84 s | about 4 s | under 1 s |
-| Single-raised | all five | 3.4 GB | about 4 minutes | about 4 s | under 1 s |
-| 3-bet | all five (default) | 1.4 GB | 74 s | about 2 s | about 1 s |
-| 4-bet | all five (default) | 0.1 GB | 6 s | under 1 s | under 1 s |
+| Single-raised | 33, 75 (default) | 1.8 GB | 84 s | about 7 s | under 1 s |
+| Single-raised | all six | 3.9 GB | about 4 minutes | about 7 s | under 1 s |
+| 3-bet | all six (default) | 1.5 GB | 75 s | about 2 s | about 1 s |
+| 4-bet | all six (default) | 0.1 GB | 6 s | under 1 s | under 1 s |
 
 The page picks as many flop sizes as fit your memory limit and solve in about two minutes. It shows the time and memory of each choice before you deal the flop.
 
@@ -114,7 +114,8 @@ poker-gto-lab/
 │   │   ├── postflop.js     #   game tree + Discounted CFR solver
 │   │   ├── explain.js      #   why a decision is right or wrong, in plain words
 │   │   ├── table.js        #   six-handed preflop table: rules and stored ranges
-│   │   ├── pushfold.js     #   push/fold equilibrium (CFR+)
+│   │   ├── pushfold.js     #   push/fold, small blind against big blind (CFR+)
+│   │   ├── shove.js        #   push/fold from the other seats
 │   │   ├── icm.js          #   Independent Chip Model
 │   │   └── hand-history.js #   PokerStars / GGPoker parser and stats
 │   ├── solver/             # multi-threaded solving with Web Workers
@@ -131,7 +132,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 54 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 61 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -143,7 +144,7 @@ Runs 54 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - solving the turn or river again gives both players the same hands and nearly the same value as before;
 - the explanations in Practice name an action that really is best, with the right numbers;
 - the page loads nothing from other servers, and its code only uses elements that exist;
-- 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call);
+- 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call), and the other seats agree with a slower solver without their limits;
 - winner-take-all ICM equals chip EV;
 - chips are conserved in every parsed hand history.
 
@@ -156,11 +157,12 @@ These limits are there by design:
 - **The preflop table has fixed rules:** six players, 100 bb each, no antes, no limping, one raise size per step, and at most three players see a flop.
 - **Its ranges are approximate.** Play after the flop is estimated, using results measured for the button and big blind for every pair of seats. Use them to learn the shape of each range, not exact percentages. Two known weak spots: players facing a 3-bet probably go all-in too often instead of making a 4-bet, and pots with three players are the least certain.
 - **After the flop, two players only.** A hand with three players stops when they reach the flop.
-- **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all five sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
+- **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all six sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
 - **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. In a spot you set up yourself, you choose the sizes for both players.
-- **There are five bet sizes**, 33, 50, 75, 100 and 125% of the pot. Raises are always 60% of the pot, once per street.
-- **Flop solves need memory**, from 0.1 GB to about 6 GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB, the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
-- **Practice always plays the same kind of hand**: the button raises and the big blind calls, with one or two bet sizes. The flop is solved to about 1% of the pot, so differences smaller than that are not counted as mistakes.
+- **There are six bet sizes**, 33, 50, 75, 100, 125 and 150% of the pot. Raises are always 60% of the pot, once per street.
+- **Flop solves need memory**, from 0.1 GB to about 7 GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB, the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
+- **Practice always plays the same kind of hand**: the button raises and the big blind calls, with up to three bet sizes. After a start on the flop, the turn and river have one size, 75%. The flop is solved to about 1% of the pot, so differences smaller than that are not counted as mistakes.
+- **Push/fold covers six seats**, and at most two players can call. Seats before the small blind start at 5 bb. The ranges can be off by 1 or 2 points, and by up to 4 at 5 bb with antes, in hands where going in and folding are worth nearly the same.
 - **Saved spots stay in your browser.** They can't be shared by link.
 
 ## Disclaimer

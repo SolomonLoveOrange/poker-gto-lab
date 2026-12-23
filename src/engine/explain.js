@@ -87,12 +87,13 @@ export function explain({ hand, board, them, pot, call, last, actions, mix, ev, 
     else out.push(`${Them} folds ${pc(A.fold)} of the time, and ${win(A.winStay, 'win')} against the hands that stay.`);
     if (!fine(other)) out.push(`It makes ${bb(lead(other))} more than ${{ check: 'checking', call: 'calling', fold: 'folding' }[actions[other].kind]}.`);
     if (R && !fine(rival)) {
-      const bigger = actions[rival].amt > amt, cost = actions[rival].amt / (pot + actions[rival].amt), less = `makes ${bb(lead(rival))} less`;
-      if (bigger) out.push(R.fold > A.fold + 0.02 && R.winStay < A.winStay - 0.01 ? `A bigger ${word} ${less}: ${them} then folds ${pc(R.fold)} of the time instead of ${pc(A.fold)}, and ${win(R.winStay, 'win only')} against the hands that stay.` : A.winStay < 0.5 && !raise && R.fold < cost ? `A bigger ${word} ${less}: it has to work ${pc(cost)} of the time, and ${them} folds only ${pc(R.fold)}.` : `A bigger ${word} ${less}.`);
-      else out.push(A.winStay >= 0.5 ? `A smaller ${word} ${less}: worse hands would pay you less.` : R.fold < A.fold - 0.02 ? `A smaller ${word} ${less}: ${them} then folds only ${pc(R.fold)} of the time instead of ${pc(A.fold)}.` : `A smaller ${word} ${less}.`);
+      const bigger = actions[rival].amt > amt, cost = actions[rival].amt / (pot + actions[rival].amt), one = bets.filter(i => i !== best && actions[i].amt > amt === bigger).length === 1;
+      const less = `${one ? `A ${bigger ? 'bigger' : 'smaller'} ${word}` : actions[rival].label} makes ${bb(lead(rival))} less`; // with two bigger bets, say which one
+      if (bigger) out.push(R.fold > A.fold + 0.02 && R.winStay < A.winStay - 0.01 ? `${less}: ${them} then folds ${pc(R.fold)} of the time instead of ${pc(A.fold)}, and ${win(R.winStay, 'win only')} against the hands that stay.` : A.winStay < 0.5 && !raise && R.fold < cost ? `${less}: it has to work ${pc(cost)} of the time, and ${them} folds only ${pc(R.fold)}.` : `${less}.`);
+      else out.push(A.winStay >= 0.5 ? `${less}: worse hands would pay you less.` : R.fold < A.fold - 0.02 ? `${less}: ${them} then folds only ${pc(R.fold)} of the time instead of ${pc(A.fold)}.` : `${less}.`);
     }
   } else if (R && actions[best].kind !== 'fold' && (also.length ? !fine(rival) : lead(rival) > 0.005)) {       // checking or calling is best: what is wrong with a bet?
-    const amt = actions[rival].amt, need = amt / (pot + amt), free = after[best]?.bets, less = `A ${word} makes ${bb(lead(rival))} less`;
+    const amt = actions[rival].amt, need = amt / (pot + amt), free = after[best]?.bets, less = `${bets.length > 1 ? actions[rival].label : `A ${word}`} makes ${bb(lead(rival))} less`;
     if (R.winStay >= 0.5) out.push(`Your hand is strong enough to ${word}, but that makes ${bb(lead(rival))} less. ${free > 0.2 ? `When you check, ${them} bets ${pc(free)} of the time, and puts money in for you.` : `${Them} would fold ${pc(R.fold)} of the time, and you want to keep those hands in.`}`);
     else if (R.winFold >= 0.6) out.push(`${less}: mostly worse hands fold (${win(R.winFold, 'win')} against them), and better hands stay (${win(R.winStay, 'win only')} against those).`);
     else if (!raise && R.fold < need) out.push(`${less}: a bluff of this size has to work ${pc(need)} of the time, and ${them} folds only ${pc(R.fold)}.`);

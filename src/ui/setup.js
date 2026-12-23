@@ -13,7 +13,7 @@ export const SIZES = { ob: '33 / 75 / 75', ib: '33 / 75 / 75', ai: false };
 export const RAISES = { none: { rs: '', mr: 0 }, flop: { rs: '60 / / ', mr: 1 } };
 // Hands from the table: choose the sizes on the flop, and get all of them on the turn and river, which are solved again when
 // their card is dealt (see solver.js). Until then the flop solve plays them with one size.
-export const BET_SIZES = [33, 50, 75, 100, 125];
+export const BET_SIZES = [33, 50, 75, 100, 125, 150];
 const ALL = BET_SIZES.join(', ');
 // Someone who only called before the flop rarely bets first, so that player gets one size for it. This saves a quarter of the memory or more.
 export function flopSizes(pot, sizes) { const l = sizes.join(', '); return { ob: `${pot.raiser === 0 ? l : sizes[0]} / 75 / 75`, ib: `${l} / 75 / 75`, ...RAISES.flop, ai: false }; }
@@ -156,7 +156,7 @@ function renderSizes() {
   const el = $('#svSizes'), street = startStreet(), who = k => esc(S.names?.[k] || ['First player', 'Last player'][k]);
   const row = (key, label, html) => `<div role="group" aria-label="${label}"><b class="small">${label}</b><div class="row picks" data-key="${key}" style="margin-top:6px">${html}</div></div>`;
   const toggle = (key, label) => `<button type="button" class="ghost sm" data-x="${key}" aria-pressed="${picks[key]}">${label}</button>`;
-  const later = ['The turn and river get all five sizes when you deal them.', 'The river gets all five sizes when you deal it.', ''][street];
+  const later = ['The turn and river get all six sizes when you deal them.', 'The river gets all six sizes when you deal it.', ''][street];
   el.innerHTML = row('ob', `${who(0)} can bet, in % of the pot`, pickButtons(options, picks.ob)) + row('ib', `${who(1)} can bet, in % of the pot`, pickButtons(options, picks.ib)) + row('more', 'Also allow', toggle('raises', 'Raises') + toggle('ai', 'All-in at any time'))
     + `<p class="mute small" style="margin:0">Pick what each player may do on the ${STREETS[street]}. The solver works out how often to do it with every hand. More choices need more memory and time. A raise is 60% of the pot. ${later}</p>`;
   $$('button', el).forEach(b => b.onclick = () => {

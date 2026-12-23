@@ -51,7 +51,7 @@ main{padding:26px clamp(16px,2.4vw,32px) 48px;max-width:1680px;width:100%}
 .cell i{position:absolute;left:0;right:0;bottom:0}
 .cell b,.cell small{position:relative;font-weight:600;font-size:clamp(9px,.78vw,13px);line-height:1.1;text-shadow:0 0 2px #000,0 0 2px #000,0 0 4px #000}
 .cell small{font-weight:500;font-size:clamp(8px,.66vw,11px);align-self:flex-end;opacity:.95}
-.cell.dim{opacity:.3}.cell.ring{outline:2px solid #fff;outline-offset:-2px;z-index:1}
+.cell.dim{opacity:.3}.cell.ring{z-index:1}.cell.ring::after{content:'';position:absolute;inset:0;border:2px solid #fff;border-radius:inherit;pointer-events:none}
 .mini-grid{gap:1px}.mini-grid .cell{border-radius:1px;padding:0;cursor:inherit}
 .card{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:44px;height:60px;border-radius:7px;background:#f4f5f7;box-shadow:0 2px 8px #0007;line-height:1;margin-right:5px;vertical-align:middle;font-weight:800}
 .card b{font-size:22px}.card i{font-style:normal;font-size:18px}
@@ -256,8 +256,9 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
 
 <!-- ============ PUSH / FOLD ============ -->
 <style>
-.pf-ctl{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:20px;align-items:end}
-.pf-big{font-size:44px;font-weight:800;line-height:1}.pf-big small{font-size:18px;color:var(--mute);margin-left:4px}
+.pf-ctl{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px;align-items:start}
+.pf-who{display:flex;flex-wrap:wrap;gap:16px 40px}.pf-who .seg{display:flex;flex-wrap:wrap;width:fit-content;margin-top:6px;min-height:42px}.pf-who small{font-weight:400}.pf[aria-busy=true] .grid{opacity:.35}
+.pf-big{font-size:44px;font-weight:800;line-height:1;color:var(--ink)}.pf-big small{font-size:18px;color:var(--mute);margin-left:4px}
 .icm-in{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .pf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
 .pf h2 span{font-size:14px;color:var(--mute);font-weight:500;margin-left:8px}
@@ -265,29 +266,35 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
 @media(max-width:960px){.pf,.pf-ctl{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="v-pushfold" class="view" hidden>
-  <div class="vh"><div><h1>Push/fold</h1><p>Short-stack shove and call ranges when it's folded to the small blind.</p></div>
+  <div class="vh"><div><h1>Push/fold</h1><p>With a short stack, go all-in or fold. See which hands shove from each seat, and which hands call.</p></div>
     <div class="seg" role="group" aria-label="Model"><button type="button" data-model="chip" aria-pressed="true">Chip EV</button><button type="button" data-model="icm" aria-pressed="false">ICM (tournament)</button></div></div>
   <div class="panel">
+    <div class="pf-who"><div role="group" aria-label="Who shoves"><b class="small">Who shoves?</b><div class="seg" id="pfWho"></div></div><div role="group" aria-label="Show the calls of"><b class="small">Show the calls of</b><div class="seg" id="pfCallers"></div></div></div>
+    <p class="mute small" id="pfText" style="margin:12px 0 18px"></p>
     <div class="pf-ctl" id="pfChip">
-      <label>Effective stack<div class="pf-big"><span id="pfS">10</span><small>bb</small></div><input id="pfStack" type="range" min="1" max="25" step="0.5" value="10"></label>
+      <label><span id="pfStackT">Effective stack</span><div class="pf-big"><span id="pfS">10</span><small>bb</small></div><input id="pfStack" type="range" min="1" max="25" step="0.5" value="10"><small class="mute" id="pfLow" hidden>Below 5 bb, only SB against BB can be solved here.</small></label>
       <label>Antes in the pot<select id="pfDead"><option value="0">None</option><option value="0.25">0.25 bb</option><option value="0.5">0.5 bb</option><option value="1">1 bb (big blind ante)</option><option value="1.25">1.25 bb</option></select></label>
-      <div class="kv" style="min-width:220px"><div>SB shoves<b id="pfPP">–</b></div><div>BB calls<b id="pfCP">–</b></div></div>
     </div>
     <div id="pfIcm" hidden>
       <div class="icm-in">
         <label>Example<select id="icmPreset"></select></label>
-        <label>Small blind stack (bb)<input id="icmSB" type="number" min="1" step="0.5"></label>
-        <label>Big blind stack (bb)<input id="icmBB" type="number" min="1" step="0.5"></label>
-        <label>Other players' stacks (bb)<input id="icmOthers" spellcheck="false"></label>
+        <label>UTG stack (bb)<input data-stack="UTG" type="number" min="1" step="0.5"></label>
+        <label>HJ stack (bb)<input data-stack="HJ" type="number" min="1" step="0.5"></label>
+        <label>CO stack (bb)<input data-stack="CO" type="number" min="1" step="0.5"></label>
+        <label>BTN stack (bb)<input data-stack="BTN" type="number" min="1" step="0.5"></label>
+        <label>SB stack (bb)<input data-stack="SB" type="number" min="1" step="0.5"></label>
+        <label>BB stack (bb)<input data-stack="BB" type="number" min="1" step="0.5"></label>
+        <label>Other players (bb)<input id="icmOthers" spellcheck="false" placeholder="none"></label>
         <label>Payouts (1st, 2nd, …)<input id="icmPay" spellcheck="false"></label>
         <label>Antes in the pot<select id="icmDead"><option value="0">None</option><option value="0.5">0.5 bb</option><option value="1" selected>1 bb</option><option value="1.5">1.5 bb</option></select></label>
       </div>
-      <p class="mute small" id="icmInfo" style="margin:12px 0 0"></p>
+      <p class="mute small" style="margin:12px 0 0">Leave a seat empty if nobody sits there.</p>
+      <p class="mute small" id="icmInfo" style="margin:6px 0 0" role="status"></p>
     </div>
   </div>
   <div class="pf">
-    <div class="panel"><div class="row between"><h2>Small blind shoves<span id="pfPP2"></span></h2><button type="button" class="ghost sm" data-copy="push">Copy range</button></div><div id="pfPush" style="margin-top:12px"></div><div class="hover" id="pfHoverP">Point at a hand to see what shoving gains over folding.</div></div>
-    <div class="panel"><div class="row between"><h2>Big blind calls<span id="pfCP2"></span></h2><button type="button" class="ghost sm" data-copy="call">Copy range</button></div><div id="pfCall" style="margin-top:12px"></div><div class="hover" id="pfHoverC">Point at a hand to see what calling gains over folding.</div></div>
+    <div class="panel"><div class="row between"><h2 id="pfPushT">SB shoves</h2><button type="button" class="ghost sm" data-copy="push">Copy range</button></div><div id="pfPush" style="margin-top:12px"></div><div class="hover" id="pfHoverP">Point at a hand to see what shoving gains over folding.</div></div>
+    <div class="panel"><div class="row between"><h2 id="pfCallT">BB calls</h2><button type="button" class="ghost sm" data-copy="call">Copy range</button></div><div id="pfCall" style="margin-top:12px"></div><div class="hover" id="pfHoverC">Point at a hand to see what calling gains over folding.</div></div>
   </div>
 </section>
 

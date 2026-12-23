@@ -10,8 +10,9 @@ export const combosOf = cw => cw.reduce((s, x, i) => s + x * CLASS_SIZE[i], 0);
 
 // ---- action colours: fold blue, check/call green, bets and raises red, darker when bigger, all-in darkest ----
 const BET_SHADES = ['#ffbfb7', '#fc958c', '#f56860', '#e23a39', '#c02528', '#9b1e20'], SPREAD = [[3], [1, 3], [0, 2, 4], [0, 1, 3, 4]];
+const SIX_SHADES = ['#fed2cd', '#feaea5', '#fa887f', '#f16159', '#e03838', '#c02528'], LIGHT = [...BET_SHADES.slice(0, 3), ...SIX_SHADES.slice(0, 4)]; // six bets need smaller steps
 // Button style for an action: dark text where the red is too light for white
-export const actionStyle = col => `background:${col}${BET_SHADES.slice(0, 3).includes(col) ? ';color:#1a1012' : ''}`;
+export const actionStyle = col => `background:${col}${LIGHT.includes(col) ? ';color:#1a1012' : ''}`;
 export function actionColors(actions) {
   const sized = actions.filter(a => a.kind === 'bet' || a.kind === 'raise');
   return actions.map(a => {
@@ -19,7 +20,7 @@ export function actionColors(actions) {
     if (a.kind === 'check' || a.kind === 'call') return 'var(--call)';
     if (a.kind === 'allin') return BET_SHADES[5];
     const i = sized.indexOf(a), n = sized.length;
-    return BET_SHADES[SPREAD[n - 1]?.[i] ?? Math.round((i / (n - 1)) * 4)];
+    return n === 6 ? SIX_SHADES[i] : BET_SHADES[SPREAD[n - 1]?.[i] ?? Math.round((i / (n - 1)) * 4)];
   });
 }
 

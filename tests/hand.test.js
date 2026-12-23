@@ -7,6 +7,7 @@ import { CLASS_SIZE, COMBOS, classWeights, parseCard, parseCards, parseRange } f
 import { Solver, buildTree, makeHands, parseSizes } from '../src/engine/postflop.js';
 import { STACK, buildTable, decodeTable, flopSpot, rangesAt } from '../src/engine/table.js';
 import { estimate } from '../src/solver/coordinator.js';
+import { actionColors } from '../src/ui/common.js';
 import { BET_SIZES, FIRST_SPOT, RAISES, SIZES, flopSizes, laterSizes, namesWith, picksOf, spotJob, textOf } from '../src/ui/setup.js';
 
 const table = decodeTable(buildTable(), new Uint8Array(gunzipSync(readFileSync(new URL('../data/table6.bin', import.meta.url)))));
@@ -36,6 +37,7 @@ test('a flop knows who raised last and how often', () => {
 });
 
 test('bet sizes on the flop: every pot can be solved, and only the last raiser can bet first with all of them', () => {
+  assert.deepEqual(BET_SIZES, [33, 50, 75, 100, 125, 150]);
   const all = flopSizes({ raiser: 0 }, BET_SIZES), caller = flopSizes({ raiser: 1 }, [50, 125]);
   assert.deepEqual([parseSizes(all.ob), parseSizes(all.ib)], [[BET_SIZES, [75], [75]], [BET_SIZES, [75], [75]]]);
   assert.deepEqual([parseSizes(caller.ob)[0], parseSizes(caller.ib)[0]], [[50], [50, 125]]);
@@ -95,6 +97,13 @@ test('bet sizes can be one list for every street, or a list for each one', () =>
   assert.throws(() => parseSizes('33 / 75'), /three lists/);
   const raises = (board, rs) => { const { cfg, weights } = spotJob({ board, pot: 10, stack: 90, oop: 'AA', ip: 'QQ', ob: '33', ib: '33', rs, mr: 1 }), s = new Solver(buildTree(cfg), makeHands(cfg.board, weights)); return s.report([{ a: 1 }]).actions.some(a => a.kind === 'raise'); };
   assert.ok(raises(['Kh', '7d', '2c', '5s'], '/60/')); assert.ok(!raises(['Kh', '7d', '2c', '5s', '9h'], '/60/')); assert.ok(raises(['Kh', '7d', '2c', '5s', '9h'], '60'));
+});
+
+test('every bet size has its own colour, also with all-in', () => {
+  for (let n = 1; n <= BET_SIZES.length; n++) {
+    const cols = actionColors([{ kind: 'check' }, ...BET_SIZES.slice(0, n).map(() => ({ kind: 'bet' })), { kind: 'allin' }]);
+    assert.equal(new Set(cols).size, n + 2, `${n} sizes: ${cols}`); assert.ok(cols.every(Boolean));
+  }
 });
 
 test('the buttons of your own spot give the solver the right sizes', () => {

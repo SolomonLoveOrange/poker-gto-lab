@@ -2,6 +2,35 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.11.0] - 2026-12-23
+
+### Added
+- **Push/fold from every seat.** Choose who goes all-in (UTG, HJ, CO, BTN or SB) and see that player's hands, and the calling hands of everyone behind. Before, there was only the small blind against the big blind.
+- **ICM from every seat**: fill in the stack of each seat, and leave a seat empty if nobody sits there. Side pots are counted.
+
+### Changed
+- The seats before the small blind take up to 2 seconds to work out, and up to 5 seconds with ICM. A chart you have already seen comes back at once.
+
+### Fixed
+- **With ICM, the outlined hands had no visible outline.** They show which hands play differently than in chip EV.
+
+Six new tests (61 in total).
+
+## [3.10.0] - 2026-12-23
+
+### Added
+- **A bet of 150% of the pot**, everywhere:
+  - on the Solver page, as a sixth size on the flop, and always on the turn and river;
+  - as a button in your own spot;
+  - in Practice: 33, 75 and 150% on the flop, and 50, 100 and 150% when you start on the turn or river.
+
+### Changed
+- Hands opened from Hand review have all six sizes on the turn and river. They had one to three before.
+- A new spot in Practice takes longer to solve because of the extra size: about 15 to 20 seconds more on a flop, and a few seconds more on a turn.
+- When there is more than one other bet size, the reasons in Practice say which one they mean.
+
+One new test (55 in total).
+
 ## [3.9.0] - 2026-12-23
 
 ### Added

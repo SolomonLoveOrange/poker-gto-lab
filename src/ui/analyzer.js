@@ -3,7 +3,7 @@ import { splitHands, parseHand, heroFacts, aggregate, STAT_DEFS, anonymise } fro
 import { solvePushFold, ready } from '../engine/pushfold.js';
 import { chartFor, chartWeights, chartText, onChartsChange } from '../open-charts.js';
 import { openSpot } from './solver.js';
-import { RAISES, SIZES } from './setup.js';
+import { RAISES, SIZES, laterSizes } from './setup.js';
 import { CLASS_NAMES } from '../engine/poker.js';
 import { $, $$, esc, pct, cardHTML } from './common.js';
 import { mountReplayer } from './replayer.js';
@@ -252,8 +252,8 @@ const R = {
 };
 const STREET_SIZES = {
   flop: { ...SIZES, ...RAISES.flop },
-  turn: { ob: '50', ib: '50, 100', rs: '60', mr: 1, ai: false },
-  river: { ob: '33, 75', ib: '33, 75', rs: '60', mr: 1, ai: true },
+  turn: laterSizes('turn'),
+  river: { ...laterSizes('river'), ai: true },
 };
 function spotFromHand(h, ss) {
   const [a, b] = ss.active;

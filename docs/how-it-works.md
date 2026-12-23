@@ -36,17 +36,17 @@ The Solver page is one hand. The page keeps a list of everything that happened (
 
 The two parts are solved separately, so they are not one equilibrium: before the flop, the value of seeing a flop is an estimate.
 
-**Bet sizes.** Both players can bet 33, 50, 75, 100 or 125% of the pot. The problem is memory: every size makes a new branch, and each branch goes on over 49 turn cards and 48 river cards. All five sizes on all three streets would need far more than a browser has. So the page splits the work:
+**Bet sizes.** Both players can bet 33, 50, 75, 100, 125 or 150% of the pot. The problem is memory: every size makes a new branch, and each branch goes on over 49 turn cards and 48 river cards. All six sizes on all three streets would need far more than a browser has. So the page splits the work:
 
-- **On the flop** you choose the sizes. The page starts with as many as fit your memory limit and solve in about two minutes. A player who only called before the flop gets one size for betting first, because that player rarely does. In this solve, the turn and river have one size, 75%. More flop sizes cost time but often change little: button against big blind on K♥7♦2♣, the big blind's EV is 2.25 bb with two sizes (84 seconds) and 2.25 bb with all five (about 4 minutes).
-- **On the turn** all five sizes are there. Only one turn card has to be solved, so this needs at most about 0.3 GB. The river inside this solve has one size, 75%.
-- **On the river** all five sizes are there too.
+- **On the flop** you choose the sizes. The page starts with as many as fit your memory limit and solve in about two minutes. A player who only called before the flop gets one size for betting first, because that player rarely does. In this solve, the turn and river have one size, 75%. More flop sizes cost time but often change little: button against big blind on K♥7♦2♣, the big blind's EV is 2.25 bb with two sizes (84 seconds) and 2.25 bb with all six (about 4 minutes).
+- **On the turn** all six sizes are there. Only one turn card has to be solved, so this needs at most about 0.3 GB. The river inside this solve has one size, 75%.
+- **On the river** all six sizes are there too.
 
-A spot you set up yourself works the same way. You choose the sizes of both players for the street it starts on, and whether they can raise or go all-in at any time. Later streets are solved again with all five sizes when you deal them.
+A spot you set up yourself works the same way. You choose the sizes of both players for the street it starts on, and whether they can raise or go all-in at any time. Later streets are solved again with all six sizes when you deal them. Hands opened from Hand review work this way too.
 
 A bet of more than two thirds of the stack becomes all-in, so with short stacks some sizes fall together.
 
-**Is it right to solve a street again?** The new solve starts from the hands both players would have if they played the last solve exactly, with the same pot and stacks. With the same sizes it must therefore give about the same value, and it does. In a 4-bet pot on K♥7♦2♣ 5♠, after two checks, the big blind's EV is 8.0 bb in the flop solve and 8.9 bb when the turn is solved again with the same size, a difference of 1.7% of the pot. The flop solve is less exact on any one turn card, because its accuracy is measured over all of them. With all five sizes the EV is 8.4 bb. What it can't do is change the past: the flop strategy was worked out for one size on the turn, so a player might play the flop slightly differently when knowing about the other sizes.
+**Is it right to solve a street again?** The new solve starts from the hands both players would have if they played the last solve exactly, with the same pot and stacks. With the same sizes it must therefore give about the same value, and it does. In a 4-bet pot on K♥7♦2♣ 5♠, after two checks, the big blind's EV is 8.0 bb in the flop solve and 8.9 bb when the turn is solved again with the same size, a difference of 1.7% of the pot. The flop solve is less exact on any one turn card, because its accuracy is measured over all of them. With all the sizes the EV is 8.4 bb. What it can't do is change the past: the flop strategy was worked out for one size on the turn, so a player might play the flop slightly differently when knowing about the other sizes.
 
 **Raises** (60% of the pot, once per street) are always allowed on the flop in these hands. This matters a lot. Button against big blind on K♥7♦2♣, solved with the same ranges and one bet size per street (33%, 75%, 75%) to about 0.5% of the pot:
 
@@ -124,7 +124,7 @@ Splitting the work this way gives exactly the same numbers as solving on one thr
 
 [`src/ui/practice.js`](../src/ui/practice.js) · [`src/engine/explain.js`](../src/engine/explain.js)
 
-Practice solves one spot and then plays hands on it. The button raised and the big blind called, with the ranges of the preflop table. Your hand and the solver's hand are drawn from those ranges, and the solver plays its hand by its own strategy, with the right chance for every action. A flop is solved to 1% of the pot with bets of 33% and 75% for the button, 75% later, and a raise on the flop. The big blind always checks first on the flop, which is nearly always right after only calling. This keeps the solve to about 1.4 GB. Turn and river spots start after both players checked, and take a moment.
+Practice solves one spot and then plays hands on it. The button raised and the big blind called, with the ranges of the preflop table. Your hand and the solver's hand are drawn from those ranges, and the solver plays its hand by its own strategy, with the right chance for every action. A flop is solved to 1% of the pot with bets of 33, 75 and 150% for the button, 75% on the turn and river, and a raise on the flop. The big blind always checks first on the flop, which is nearly always right after only calling. This keeps the solve to about 1.9 GB. With a lower memory limit, the button gets one or two sizes less. Turn and river spots start after both players checked, have bets of 50, 100 and 150% for both players, and take a moment.
 
 **What a decision costs** is the value of the best choice minus the value of yours. Both are worked out against the solver's strategy, and count on you playing as well as possible afterwards (`report(path, 'br')`). The average strategy can't be used for this. It has hardly learned how to go on after an action it never takes, so it would make that action look too bad: on K♥7♦2♣5♠, by 0.2 to 0.6 bb on average.
 
@@ -145,15 +145,34 @@ Equity counts as if nobody bets again. The value of an action includes all later
 
 ## Push/fold and ICM
 
-[`src/engine/pushfold.js`](../src/engine/pushfold.js) · [`src/engine/icm.js`](../src/engine/icm.js)
+[`src/engine/pushfold.js`](../src/engine/pushfold.js) · [`src/engine/shove.js`](../src/engine/shove.js) · [`src/engine/icm.js`](../src/engine/icm.js)
 
-Push/fold is the heads-up game where the small blind shoves or folds and the big blind calls or folds.
+With a short stack, a normal raise already costs a big part of it, so the choice becomes all-in or fold.
+
+**Small blind against big blind** is the simplest case: one player shoves or folds, the other calls or folds.
 
 - It is solved with **CFR+** over the 169 hand classes, using the precomputed class-vs-class all-in equity table and exact card-removal counts for every pair of classes.
 - The solver is generic: it takes the four possible outcomes (SB folds, BB folds, SB wins, BB wins) as payoffs for each player. Plug in chips and you get chip EV. Plug in prize-pool shares and you get ICM.
 - **ICM** uses the Malmuth–Harville model. The chance of each finishing order comes from stack sizes, with results memoised over subsets of players so even a 9-handed final table is instant.
 
 At 10 bb with no antes, the solver gives the well-known equilibrium: the small blind shoves 58.3% of hands and the big blind calls 37.5%.
+
+**The other seats** have more players behind them, and each one can call. The same method is used, with these additions:
+
+- **At most two players can call.** Every player behind has one strategy for when nobody has called yet, and one for each player who may have called before. The page shows the first kind.
+- **Two players all-in** use the exact equity table. **Three players** are compared on 600 dealt boards (300 with ICM), and the result is corrected with the exact equity against each single opponent. Cards held by the player's own hand are left out, but not cards that the two opponents would share.
+- **With different stacks**, a call means all-in, side pots are paid out one by one, and the solver counts who finishes first, second and third. When two players go out together, the one with more chips finishes higher.
+- **With ICM, folding is worth more than it seems**, because the players behind may knock each other out. So the page first solves what happens when everybody up to the small blind folds, then the button, and so on back to the seat you chose.
+
+| 10 bb, no antes | Shoves | Calls: HJ | CO | BTN | SB | BB |
+|---|---|---|---|---|---|---|
+| UTG | 16.2% | 7.7% | 7.6% | 8.0% | 8.5% | 10.3% |
+| HJ | 19.9% | | 9.4% | 9.8% | 10.8% | 13.3% |
+| CO | 25.5% | | | 12.1% | 14.3% | 17.5% |
+| BTN | 32.7% | | | | 18.2% | 24.3% |
+| SB | 58.3% | | | | | 37.5% |
+
+**How exact is it?** In the spots tested, no player could gain more than about 0.001 bb a hand by playing differently. Other sets of dealt boards usually move the ranges by 1 or 2 points, and by up to 4 at 5 bb with antes, in hands where going in and folding are worth nearly the same. The limit of two callers was checked against a much slower program without it: from 5 bb up, playing this page's shoves in the full game costs at most 0.002 bb a hand. At 3 bb it costs 0.04 bb, because many players call, so the other seats start at 5 bb.
 
 ## The preflop table
 

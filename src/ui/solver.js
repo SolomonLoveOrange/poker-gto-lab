@@ -296,7 +296,7 @@ function dealFlop(pot) {
   const el = scene({ title: 'Deal the flop', text: `${nameOf(pot, 0)} and ${nameOf(pot, 1)} see the flop. Pick three cards.`, ranges: startRanges(pot, pot),
     body: `<div class="deal">${deck([])}<div><div class="row"><button type="button" class="ghost" id="hdRandom">Random flop</button>${lastFlop ? `<button type="button" class="ghost" id="hdSame">Same flop as before ${lastFlop.map(chip).join('')}</button>` : ''}</div>
       <h3 style="margin-top:18px">Bet sizes on the flop, in % of the pot</h3><div class="row picks" id="hdSizes" role="group" aria-label="Bet sizes on the flop" style="margin-top:8px"></div><p class="small" id="hdNeed" role="status" style="margin:8px 0 0"></p>
-      <p class="mute small" style="margin:8px 0 0">The turn and river always have all five sizes. A bet of more than two thirds of the stack becomes all-in.${pot.raiser === 1 ? ` ${esc(nameOf(pot, 0))} only called before the flop, so ${esc(nameOf(pot, 0))} gets one size for betting first.` : ''} The flop is solved as soon as you pick the third card.</p></div></div>` });
+      <p class="mute small" style="margin:8px 0 0">The turn and river always have all six sizes. A bet of more than two thirds of the stack becomes all-in.${pot.raiser === 1 ? ` ${esc(nameOf(pot, 0))} only called before the flop, so ${esc(nameOf(pot, 0))} gets one size for betting first.` : ''} The flop is solved as soon as you pick the third card.</p></div></div>` });
   $$('.pc', el).forEach(b => b.onclick = () => {
     const c = b.dataset.c; picked = picked.includes(c) ? picked.filter(x => x !== c) : [...picked, c];
     b.setAttribute('aria-pressed', picked.includes(c)); if (picked.length === 3) deal(picked);
@@ -336,7 +336,7 @@ function dealNext(pot) {
   $('#hdRandom').onclick = () => deal(randomCards(used, 1)[0]);
 }
 function drawSolving(pot, { spot, level }) {
-  scene({ title: `Solving this ${STREETS[board().length - 3]}`, text: level ? 'All five bet sizes, with the hands both players still have here.' : 'This works out every decision from here to the river. It takes the longest on the flop.', ranges: startRanges(spot, pot),
+  scene({ title: `Solving this ${STREETS[board().length - 3]}`, text: level ? 'All six bet sizes, with the hands both players still have here.' : 'This works out every decision from here to the river. It takes the longest on the flop.', ranges: startRanges(spot, pot),
     body: '<div class="prog" style="margin-top:14px"><span id="hdProg"></span></div><div class="row" style="margin-top:10px"><button type="button" class="ghost sm" id="hdStop">Stop and use what is there</button><span class="mute small" id="hdStatus" role="status"></span></div>' });
   $('#hdStop').onclick = e => { e.target.disabled = true; levels[level].client.stop(); };
   drawProgress();
