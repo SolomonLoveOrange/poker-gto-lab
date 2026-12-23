@@ -6,7 +6,7 @@ import { local, listSpots, addSpot, deleteSpot } from '../storage.js';
 
 const BB_DEFEND = '22-99, A2s-AJs, K2s-KJs, Q5s-QJs, J7s+, T7s+, 97s+, 86s+, 75s+, 64s+, 54s, A2o-AJo, K9o-KJo, QTo+, JTo, T9o';
 const BTN_OPEN = '22+, A2s+, K2s+, Q4s+, J6s+, T6s+, 96s+, 85s+, 74s+, 64s+, 53s+, 43s, A2o+, K8o+, Q9o+, J9o+, T9o';
-// Bet sizes for flops: one per street, so a flop fits in memory (calibration uses the same ones). Without raises on the
+// Bet sizes for flops: one per street, so a flop fits in memory. Without raises on the
 // flop both players bet it far too often, so they are on unless that needs too much memory.
 export const SIZES = { ob: '33 / 75 / 75', ib: '33 / 75 / 75', ai: false };
 export const RAISES = { none: { rs: '', mr: 0 }, flop: { rs: '60 / / ', mr: 1 } };

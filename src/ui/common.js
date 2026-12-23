@@ -6,7 +6,6 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const pct = (x, d = 1) => (Number.isFinite(x) ? (x * 100).toFixed(d) + '%' : '–');
 export const num = (x, d = 2) => (Number.isFinite(x) ? (x < 0 ? '−' : '') + Math.abs(x).toFixed(d) : '–');
-export const signed = (x, d = 2) => (Number.isFinite(x) ? (x < 0 ? '−' : '+') + Math.abs(x).toFixed(d) : '–');
 export const combosOf = cw => cw.reduce((s, x, i) => s + x * CLASS_SIZE[i], 0);
 
 // ---- action colours: fold blue, check/call green, bets and raises red, darker when bigger, all-in darkest ----

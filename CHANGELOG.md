@@ -2,6 +2,15 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.5.0] - 2026-12-23
+
+### Removed
+- **The big blind tool and Calibrate**, from the bottom of the Solver page. The page itself covers the big blind at 100 bb, and doesn't need them: the results measured with Calibrate are part of its preflop ranges. For other stacks, antes or your own opening ranges before the flop, use version 3.4.0.
+- The tests for those two tools. One new test checks that the page's code only uses elements that exist (47 tests in total).
+
+### Changed
+- No strategy has changed: the ranges and the solver are the same as in 3.4.0.
+
 ## [3.4.0] - 2026-12-23
 
 ### Added

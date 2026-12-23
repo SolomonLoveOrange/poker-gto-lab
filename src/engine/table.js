@@ -2,7 +2,7 @@
 // The ranges for every decision are solved in advance (tools/build_table.mjs) and stored in data/table6.bin.
 // Rules that keep it small: no limping, one raise size per step, after a 4-bet only all-in, and at most
 // three players see a flop (an all-in can always be called). No DOM here.
-import { postflopSpot } from './preflop.js';
+import { rangeToText } from './poker.js';
 
 export const SEATS = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 export const POST = [2, 3, 4, 5, 0, 1];                                // order after the flop: higher acts later
@@ -87,11 +87,13 @@ export function rangesAt(x) {
   for (let c = x, n = x.parent; n; c = n, n = n.parent) { const a = n.children.indexOf(c); for (let h = 0; h < N; h++) r[n.player][h] *= chance(n, a, h); }
   return r;
 }
-// Two players see the flop: the pot, the money behind and both ranges, ready for the postflop solver.
+// Two players see the flop: the pot, the money behind and both ranges as text, ready for the postflop solver. Hands that get
+// there less than 1% of the time are left out.
 // seats and names: the player who acts first after the flop, then the other one. raiser: which of them raised last (0 or 1).
 // level: 1 = single-raised, 2 = 3-bet, 3 = 4-bet pot.
 export function flopSpot(e) {
   const ip = POST[e.alive[1]] > POST[e.alive[0]] ? 1 : 0, seats = [e.alive[1 - ip], e.alive[ip]], r = rangesAt(e);
+  const range = p => rangeToText(r[p].map(w => (w < 0.01 ? 0 : +w.toFixed(2))));
   let c = e, n = e.parent; while (n.actions[n.children.indexOf(c)].kind !== 'raise') { c = n; n = n.parent; }
-  return { level: e.level, raiser: seats.indexOf(n.player), ...postflopSpot({ pot: e.pot, behind: STACK - e.c[seats[0]], ranges: e.alive.map(p => r[p]), ip }), seats, names: seats.map(p => SEATS[p]) };
+  return { level: e.level, raiser: seats.indexOf(n.player), pot: +e.pot.toFixed(2), stack: +(STACK - e.c[seats[0]]).toFixed(2), oop: range(seats[0]), ip: range(seats[1]), seats, names: seats.map(p => SEATS[p]) };
 }

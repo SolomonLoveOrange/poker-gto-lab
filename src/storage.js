@@ -2,10 +2,7 @@
 const LS = 'gtolab:';
 export const local = {
   get(k, d) { try { const v = localStorage.getItem(LS + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  // false when nothing was saved: storage is full or unavailable
-  set(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); return true; } catch { return false; } },
-  remove(k) { try { localStorage.removeItem(LS + k); } catch { /* storage unavailable */ } },
-  keys(prefix) { try { return Object.keys(localStorage).filter(k => k.startsWith(LS + prefix)).map(k => k.slice(LS.length)); } catch { return []; } },
+  set(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch { /* storage is full or unavailable */ } },
 };
 
 let ctxP = null;

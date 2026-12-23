@@ -1,8 +1,8 @@
 // Solves the six-handed preflop table and writes data/table6.bin.
 //   node tools/build_table.mjs [rounds]        (600 rounds take about 5 minutes on 8 cores)
 // 1. Deals random boards for every possible set of three hands, to get equities for pots with three players.
-// 2. Solves the table. Flop values use the bonuses in tools/table-bonuses.json: an Accurate calibration of the big blind
-//    against the button (24 flops, 3 rounds), used here for every pair of seats.
+// 2. Solves the table. Flop values use the bonuses in tools/table-bonuses.json, measured for the big blind against
+//    the button by solving 24 flops of each pot in 3 rounds, and used here for every pair of seats.
 // No published charts are used. The same input always gives the same file. Needs about 1 GB of memory.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';

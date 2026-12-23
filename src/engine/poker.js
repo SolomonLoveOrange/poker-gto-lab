@@ -148,11 +148,6 @@ export function parseRange(text) {
 export function classWeights(w) {           // average weight per class
   return Float64Array.from(CLASS_COMBOS, l => l.reduce((s, i) => s + w[i], 0) / l.length);
 }
-export function rangeFromClassWeights(cw) {
-  const w = new Float64Array(1326);
-  for (let id = 0; id < 169; id++) for (const ci of CLASS_COMBOS[id]) w[ci] = cw[id];
-  return w;
-}
 export function rangeCombos(w) { let s = 0; for (const x of w) s += x; return s; }
 
 // Compact text for a class-weight range, e.g. "TT+, A2s+, KTo+, 76s:0.5"

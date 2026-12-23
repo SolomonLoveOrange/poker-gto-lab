@@ -8,8 +8,6 @@ This page explains the maths and the engineering behind each tool. Everything ru
 - [Solving on several threads](#solving-on-several-threads)
 - [Push/fold and ICM](#pushfold-and-icm)
 - [The preflop table](#the-preflop-table)
-- [The big blind model](#the-big-blind-model)
-- [Calibrating the big blind model](#calibrating-the-big-blind-model)
 - [Equity calculator](#equity-calculator)
 - [Hand review](#hand-review)
 - [Data files](#data-files)
@@ -102,7 +100,7 @@ A flop tree can need hundreds of megabytes and many seconds per iteration, so so
 
 ```mermaid
 flowchart LR
-  UI["Page<br/>(solver, practice, Calibrate)"] -- "solve / report / values" --> W["Solver thread<br/>(worker.js)"]
+  UI["Page<br/>(solver, practice, equity)"] -- "solve / report / values" --> W["Solver thread<br/>(worker.js)"]
   W --> C["Coordinator<br/>first street"]
   C -- "cards 0, K, 2K…" --> H1["Helper thread 1"]
   C -- "cards 1, K+1, 2K+1…" --> H2["Helper thread 2"]
@@ -117,7 +115,7 @@ flowchart LR
 
 Splitting the work this way gives exactly the same numbers as solving on one thread. The tests check this.
 
-`report` describes one step of the hand: both ranges, and for a decision the strategy, EV and equity of every hand of the player who acts. When no more betting is possible, it gives the part of the pot each player wins. `values` returns the EV and equity of every hand at the start of the spot for **both** players, which is what calibration needs. Both players' EVs add up to the pot at any point of a solve.
+`report` describes one step of the hand: both ranges, and for a decision the strategy, EV and equity of every hand of the player who acts. When no more betting is possible, it gives the part of the pot each player wins. `values` returns the EV and equity of every hand at the start of the spot for **both** players. The two EVs add up to the pot at any point of a solve, which is how the tests check the solver.
 
 ## Push/fold and ICM
 
@@ -147,11 +145,11 @@ After 600 rounds, no seat could gain more than 0.003 bb per hand. All seats' res
 |---|---|---|---|---|
 | 17.4% | 20.5% | 25.8% | 49.0% | 30.9% |
 
-Facing the button's raise, the big blind folds 48.0%, calls 36.2% and 3-bets 15.8%. The [calibrated big blind model](#an-example), which uses a slightly different button range, gives 47.5%, 36.9% and 15.5%.
+Facing the button's raise, the big blind folds 48.0%, calls 36.2% and 3-bets 15.8%. The [two-player model](#where-the-bonuses-come-from) the bonuses were measured with, which uses a slightly different button range, gives 47.5%, 36.9% and 15.5%.
 
 **What a flop is worth.** Play after the flop is not solved. Instead:
 
-- **Two players, single-raised or 3-bet pot:** equity plus the bonuses per hand from [calibration](#calibrating-the-big-blind-model). They were measured for the big blind against the button and are used for every pair of seats, so the other seats are less certain.
+- **Two players, single-raised or 3-bet pot:** equity plus a [bonus per hand](#where-the-bonuses-come-from). The bonuses were measured for the big blind against the button and are used for every pair of seats, so the other seats are less certain.
 - **Two players, 4-bet pot:** equity plus the fixed Medium edge for the player in position.
 - **Three players:** each hand's equity against both opponents at once, from 400 dealt boards for every set of three hands, plus the Medium edge for the last player to act.
 - **All-ins:** exact equity with two players, dealt boards with three, and an estimate from the equities against each opponent with four or more. Pots with three players that come up less than once in 100 million hands use that estimate too.
@@ -164,80 +162,21 @@ Folded players' cards are ignored, which slightly changes what the players behin
 
 No published charts are used, and nothing was adjusted to match one.
 
-## The big blind model
+### Where the bonuses come from
 
-[`src/engine/preflop.js`](../src/engine/preflop.js)
+A hand's equity alone doesn't say what a flop is worth: the player in position wins more than that, and some hands play better than others. The table uses two kinds of bonus:
 
-A full preflop-to-river solve needs every flop in memory at once: 1,755 strategically different flops, each a big tree. That's far too much for a browser, so the big blind tool at the bottom of the Solver page uses a model instead. Unlike the table, it works for any stack, sizes and opening range:
+- **The fixed edge**, for 4-bet pots and three players: in-position share = *e* + 0.4 × *e* × (1 − *e*), where *e* is equity. It is largest for close matchups and vanishes for hands that are far ahead or behind. This is the "Medium edge" above.
+- **The measured bonuses**, for single-raised and 3-bet pots, one number per hand:
 
-- The tree starts with an open. The big blind can fold, call, 3-bet or shove. Facing a 3-bet, the opener can fold, call, 4-bet or shove. Facing a 4-bet, the big blind can fold, call or shove. A raise to 60% of the stack or more is played as an all-in.
-- **All-ins** are scored with exact equity.
-- **When both players see a flop**, postflop play is not solved along with it. With a fixed **Position edge**, each player's share of the pot is estimated from equity *e* plus a bonus for the player in position:
+  > in-position share = e(i, j) + x(i) − y(j)  and  out-of-position share = 1 − in-position share
 
-  > in-position share = *e* + edge × *e* × (1 − *e*)
+The measured ones come from one long run with the big blind against a 2.5 bb button open, 100 bb deep, 3-bet to 11.5 bb, 4-bet to 25.5 bb:
 
-  The bonus is largest for close matchups and vanishes for hands that are far ahead or behind. *edge* is Small 0.25, Medium 0.4 or Large 0.55. The fourth setting, **Measured**, replaces this guess with results from real flop solves (next section).
-- Only big-blind defence is modelled. When other players are still to act behind, a two-player model overstates calling.
-
-The model is solved with DCFR over the 169 classes, and the page reports how close it got for the model (in bb). That number says how well the *model* is solved, not how close the model is to real poker.
-
-**Play the flop** takes a pot that reaches the flop to the top of the page, where the hand goes on like any other.
-
-## Calibrating the big blind model
-
-[`src/engine/calibrate.js`](../src/engine/calibrate.js) · [`src/engine/flop-sample.js`](../src/engine/flop-sample.js)
-
-A fixed edge treats a 5.5 bb pot with 97.5 bb behind like a 23.5 bb pot with 88.5 bb behind, and never lets a hand win more than the pot. **Calibrate** measures what really happens after the flop for one exact setup:
-
-1. Solve the preflop model with the chosen edge.
-2. Take both ranges, the pot (with dead money) and the stacks behind for the **single-raised pot** and the **3-bet pot**.
-3. Solve a fixed sample of flops for each with the postflop solver.
-4. Measure how much of the pot every hand wins, for both players.
-5. Put that back into the preflop model, solve it again, and repeat with the new ranges.
-
-**Quick** uses 12 flops and 2 rounds, **Accurate** 24 flops and 3 rounds.
-
-### Measuring
-
-A hand's **realization** is its total EV divided by its total equity over all the flops:
-
-> R = Σ EV ÷ (pot × Σ equity)
-
-Dividing totals, instead of averaging the ratio of each flop, stops flops where a hand has almost no equity from dominating. *R* times the hand's equity against the range (from the all-in table) is its measured share of the pot.
-
-- **Hands that never reach the flop** still need a result, because the next round may want to play them. They get a tiny weight, at most 2% of the range in total, so the solver works out their EV without changing the opponent's play much. Only hands in the opening range count for the opener.
-- **Noisy results are limited.** The difference between flops that a hand's equity can't explain is its noise. The noisier a hand, the more its share is pulled towards the trend of hands with similar equity, so a few lucky flops can't create an extreme value.
-- **No share is below 0.** A player can always check and fold. This is applied to the measured shares, and checked again against the new ranges after every preflop solve.
-
-### From measurements to matchups
-
-The model needs a share for every *matchup*, not just for every hand. For in-position hand *i* against out-of-position hand *j*:
-
-> in-position share = e(i, j) + x(i) − y(j)  and  out-of-position share = 1 − in-position share
-
-- The two shares **always add up to 1**.
-- In every round, *x* and *y* are fitted so that each hand's average share is the measured one, after the two limits above. The model uses the average of all rounds.
-- A single matchup can be below 0 or above 1, because later bets are part of it: kings lose more than the pot against aces. It can never be more than the stacks allow.
-- Adding the same number to every *x* and *y* changes nothing, so one rule fixes it: **the out-of-position bonuses *y* average 0 over that player's range**. Then the average *x* is the total advantage of being in position.
-
-A formula that keeps shares between 0 and 1, such as a ÷ (a + b), can't describe big pairs in deep pots, where they win more than the pot on average.
-
-4-bet pots keep the fixed edge, and all-ins keep exact equity. A pot that either player reaches with fewer than 20 combos also keeps the fixed edge, and the page says so.
-
-### The flops
-
-The sample is fixed, so the same setup always gives the same result. [`tools/build_flop_sample.mjs`](../tools/build_flop_sample.mjs) chooses 12, 24 and 48 flops, with a weight for each, to look like all 1,755 together: suits, pairs, high cards, ranks, straights, and the equity of every hand. No solver results or published charts are used. The bigger samples contain the smaller ones, so finished flops can be reused.
-
-### Rounds, and how sure the answer is
-
-Later rounds start from better ranges, so round *k* counts *k* times when results and ranges are averaged. This also stops the ranges from swinging back and forth. The page shows:
-
-- **Moved in last round**: how much each action changed between the last two rounds.
-- **Uncertainty**: how much the answer moves when a sixth of the flops is left out in turn. This is a cautious estimate, because leaving flops out also unbalances the sample.
-
-### An example
-
-Big blind against a 2.5 bb button open, 100 bb deep, 3-bet to 11.5 bb, 4-bet to 25.5 bb, starting from the Medium edge. This is an **Accurate** run (24 flops, 3 rounds) with the default button opening range:
+1. Solve a small two-player model of that spot, with the fixed edge.
+2. Take both ranges, the pot and the stacks for the single-raised and the 3-bet pot, and solve 24 flops of each with the postflop solver. The flops and their weights were chosen to look like all 1,755 different flops together. No solver results or published charts were used for that.
+3. Measure each hand's **realization**, its total EV divided by its total equity over all the flops: R = Σ EV ÷ (pot × Σ equity). The noisier a hand's result, the more it is pulled towards hands with similar equity.
+4. Fit *x* and *y* to that, solve the small model again, and repeat with the new ranges, 3 rounds in all. Later rounds count more.
 
 | Big blind | Before | Round 1 | Round 2 | Round 3 (final) | Uncertainty |
 |---|---|---|---|---|---|
@@ -246,15 +185,10 @@ Big blind against a 2.5 bb button open, 100 bb deep, 3-bet to 11.5 bb, 4-bet to 
 | 3-bet | 4.5% | 13.9% | 15.1% | **15.5%** | ± 0.9 |
 | All-in | 3.2% | 0.0% | 0.0% | **0.0%** | ± 0.0 |
 
-- **It has nearly settled.** The last round moved every action by 1.5 points or less.
-- **Folding against calling is the uncertain part.** Leaving out different sixths of the flops puts folding anywhere from 41% to 50%, but 3-betting always between 14% and 16%. For 28% of the big blind's hands, calling and folding are within 0.2 bb of each other, so a small change in what they win moves them between the two.
-- These numbers belong to this setup, these bet sizes and this model. They are not a chart to copy.
+- **Folding against calling is the uncertain part.** For 28% of the big blind's hands, the two are within 0.2 bb of each other, so a small change in what they win moves them between the two. Uncertainty is how much the answer moves when a sixth of the flops is left out.
+- **The bet sizes matter.** The flops were solved with 33% of the pot on the flop, 75% on the turn and 75% on the river, and no raises. Raises change how often players bet much more than how much they win: on K♥7♦2♣ the big blind wins 2.25 bb with raises on the flop, and 2.18 bb without.
 
-### Limits
-
-- **The bet sizes matter.** Flops are solved with 33% of the pot on the flop, 75% on the turn and 75% on the river, and no raises, so each fits in about 1.2 GB. Other sizes give other results. The sizes were chosen before any final result was seen. Hands on the Solver page do allow raises on the flop, which changes how often players bet much more than how much they win: on K♥7♦2♣ the big blind wins 2.25 bb instead of 2.18 bb.
-- **4-bet pots are not measured**, so big pairs may call a 3-bet more, and 4-bet less, than they should.
-- A solve stops when the players' *ranges* are accurate enough. Hands with a tiny weight can be less accurate than that.
+The page doesn't need any of this to run: the result is in [`tools/table-bonuses.json`](../tools/table-bonuses.json). The tool that measured it, Calibrate, was part of the app until version 3.4.0. [Its code](https://github.com/SolomonLoveOrange/poker-gto-lab/blob/448dec1/src/engine/calibrate.js) and [a full description](https://github.com/SolomonLoveOrange/poker-gto-lab/blob/448dec1/docs/how-it-works.md#calibrating-the-big-blind-model) are still in that version.
 
 ## Equity calculator
 
@@ -277,6 +211,6 @@ Big blind against a 2.5 bb button open, 100 bb deep, 3-bet to 11.5 bb, 4-bet to 
 | File | What it is | How to rebuild it |
 |---|---|---|
 | `data/equity169.json` | All-in equity for every pair of the 169 hand classes, ×10,000 (50,000 random runouts per matchup) | `python3 tools/build_equity_table.py` (needs a C compiler) |
-| `src/engine/flop-sample.js` | The fixed flops and weights used for calibration | `node tools/build_flop_sample.mjs` |
+| `tools/table-bonuses.json` | What each hand wins after the flop beyond its equity, used to build the preflop table | Measured once, with version 3.4.0 ([how](#where-the-bonuses-come-from)) |
 | `data/table6.bin` | Every hand's strategy at every decision of the preflop table, in steps of half a percent, compressed | `node tools/build_table.mjs` |
 | `data/sample-hands.txt` | 400 sample hands played by simple bots, for the hand review demo | `python3 tools/gen_hands.py 400 1 > data/sample-hands.txt` |

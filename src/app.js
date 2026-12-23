@@ -8,7 +8,6 @@ import { initPushFold, pushfoldState } from './ui/pushfold.js';
 import { initTrainer, trainerScore } from './ui/trainer.js';
 import { initCharts } from './ui/charts.js';
 import { initAnalyzer } from './ui/analyzer.js';
-import { initPreflop } from './ui/preflop.js';
 import { initEquity } from './ui/equity.js';
 import { initPractice } from './ui/practice.js';
 import { RFI_POSITIONS, chartText, chartWeights, syncCharts } from './open-charts.js';
@@ -68,7 +67,6 @@ function boot(data = {}) {
     eqReady = true;
     initPushFold(data.pf);
     initTrainer();
-    initPreflop();
     if (!$('#v-home').hidden) renderHome();
   }).catch(() => { $('#pfPush').textContent = 'Could not load the preflop equity table.'; });
   syncCharts();

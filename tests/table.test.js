@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { CLASS_SIZE, classIdByName, classWeights, parseRange } from '../src/engine/poker.js';
-import { PreflopSolver, defaultSizes } from '../src/engine/preflop.js';
 import { MAX_WAY, SEATS, STACK, buildTable, chance, decodeTable, encodeTable, rangesAt } from '../src/engine/table.js';
 import { DEFAULT_RFI } from '../src/open-charts.js';
 import { TableSolver } from '../tools/table-solver.mjs';
@@ -30,8 +29,7 @@ test('the table follows the rules of poker', () => {
   assert.deepEqual([walkover.type, walkover.alive, walkover.pot], ['win', [5], 1.5]);
   const flop = walk(tree.root, 'Fold', 'Fold', 'Fold', 'Raise to 2.5', 'Fold', 'Call 1.5');
   assert.deepEqual([flop.type, flop.alive, flop.pot], ['flop', [3, 5], 5.5]);
-  const d = defaultSizes('BTN', 100); // the same sizes as the big blind page
-  walk(tree.root, 'Fold', 'Fold', 'Fold', `Raise to ${d.open}`, 'Fold', `3-bet to ${d.threeBet}`, `4-bet to ${d.fourBet}`, 'All-in', 'Call');
+  walk(tree.root, 'Fold', 'Fold', 'Fold', 'Raise to 2.5', 'Fold', '3-bet to 11.5', '4-bet to 25.5', 'All-in', 'Call');
   const back = walk(tree.root, 'Raise', 'Fold', 'Fold', '3-bet', 'Fold', 'Fold');
   assert.equal(SEATS[back.player], 'UTG', 'a raise gives earlier players another turn');
 });
@@ -44,14 +42,14 @@ test('ranges survive being saved and loaded', () => {
   assert.throws(() => decodeTable(buildTable(), bytes), /does not fit/);
 });
 
-test('with only the button and big blind playing, it matches the big blind page', () => {
+test('with only the button and big blind playing, it matches a separate two-player solver', () => {
   const open = classWeights(parseRange(DEFAULT_RFI.BTN)), only = (n, a) => { const s = new Float64Array(n.actions.length * N); s.fill(1, a * N, (a + 1) * N); return s; };
   const lock = n => { if (n.level === 0 && n.player === 3) { const s = new Float64Array(2 * N); open.forEach((w, h) => { s[h] = 1 - w; s[N + h] = w; }); return s; } return n.player === 4 ? only(n, 0) : null; };
   const s = new TableSolver({ first: 3, lock }); s.iterate(400); const c = s.check(), bb = walk(s.t.root, 'Raise', 'Fold');
-  const p = new PreflopSolver({ opener: 'BTN', defender: 'BB', stack: 100, ...defaultSizes('BTN', 100), antes: 0, edge: 0.4, openRange: open }), root = p.g.root, k = root.actions.findIndex(a => a.kind === 'allin');
-  root.actions.splice(k, 1); root.children.splice(k, 1); p.iterate(800); // the table has no all-in straight over a raise
-  const rep = p.report([]), all = new Float64Array(N).fill(1);
-  bb.actions.forEach((a, i) => { const x = share(all, h => bb.now[i * N + h]), y = share(all, h => rep.classes[h].strat[i]); assert.equal(a.kind, rep.actions[i].kind); assert.ok(Math.abs(x - y) < 0.01, `${a.label}: ${x} vs ${y}`); });
+  // That solver was part of the app until version 3.4.0. Its answer to the same spot, within 0.0001 bb of perfect:
+  const all = new Float64Array(N).fill(1), want = { fold: 0.3077, call: 0.6206, raise: 0.0717 };
+  assert.deepEqual(bb.actions.map(a => a.kind), Object.keys(want));
+  bb.actions.forEach((a, i) => { const x = share(all, h => bb.now[i * N + h]); assert.ok(Math.abs(x - want[a.kind]) < 0.01, `${a.label}: ${x} vs ${want[a.kind]}`); });
   assert.ok(Math.abs(c.ev.reduce((a, b) => a + b, 0)) < 0.005, 'what one player wins, another loses');
   assert.ok(Math.max(...c.gain) < 0.02);
 });

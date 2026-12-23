@@ -27,17 +27,13 @@ let steps = [], pinned = null, hover = null, view = 'strategy', picked = [], las
 let rep = null, seq = 0;                                 // the solver's report on the current step. Only the newest request is drawn.
 let running = null, failed = null;                       // each belongs to one solve: { key, ... }
 
-export const solverUse = () => ({ busy: !!running, bytes: levels.reduce((s, l) => s + l.held, 0) });
 // Shows a spot from another page (home, hand review)
 export function openSpot(s) { fill(s); location.hash = '#solver'; if (!submit()) $('#svOwn').open = true; }
-// Plays a two-player pot from its flop: { pot, stack, oop, ip, names }
-export function playPot(spot) { go([{ k: 'start', spot: { ...spot, board: [] } }]); scrollTo(0, 0); }
 
 export function initSolver(restore) {
   $('#hdNew').onclick = () => go([]);
   $('#hdBack').onclick = () => go(steps.slice(0, -1));
   $$('#hdView button').forEach(b => b.onclick = () => { view = b.dataset.view; draw(); });
-  const adv = $('#pfAdvanced'); adv.open = local.get('preflopAdvanced', false); adv.ontoggle = () => local.set('preflopAdvanced', adv.open);
   initSetup({ solver: levels[0].client, restore, onPlay: spot => { if (levels[0].solved?.expl > solverSettings().target) levels[0].solved = null; failed = null; go([{ k: 'start', spot }]); scrollTo(0, 0); } });
   onSettings(() => { if ($('#hdSizes')) sizeButtons(potNow()); });                 // the memory limit decides which sizes fit
   const open = () => { if (['#solver', '#preflop'].includes(location.hash)) load(); };
@@ -71,7 +67,7 @@ const board = () => [...given(), ...steps.flatMap(s => (s.k === 'flop' ? s.cards
 const nameOf = (pot, p) => pot.names?.[p] ?? ['OOP', 'IP'][p];
 // The spot that is solved first: the pot, the cards it starts from and the bet sizes
 function solverSpot() {
-  const pot = potNow(), flop = steps.find(s => s.k === 'flop'), cards = given().length >= 3 ? given() : flop?.cards;
+  const pot = potNow(), flop = steps.find(s => s.k === 'flop'), cards = own() ? given() : flop?.cards;
   return pot && cards ? { ...pot, ...(flop && flopSizes(pot, flop.sizes)), board: cards } : null;
 }
 const keyOf = s => JSON.stringify([s.board, s.pot, s.stack, s.oop, s.ip, s.ob, s.ib, s.rs, s.mr, s.ai]);
@@ -84,7 +80,7 @@ function stageNow() {
 // The turn or river as a spot of its own: the hands both players still have, the pot and the money behind. null if it should not be
 // solved again: the sizes were set by hand, or a player never gets here.
 function nextSpot(card) {
-  if (potNow().ob != null) return null;
+  if (own()) return null;
   const { spot, key, level, from } = stageNow(), c = parseCard(card), { run, expl } = levels[level].solved;
   const weights = rep.combos.map(w => { const top = Math.max(...w); return w.map((x, i) => (x < 0.005 * top || COMBOS[i].includes(c) ? 0 : x)); }); // hands that almost never get here only cost time
   if (weights.some(w => !(w.reduce((a, b) => a + b, 0) > 1e-6))) return null;
@@ -207,7 +203,6 @@ function drawCrumbs(pot) {
     if (s.k === 'pre') out.push(i ? '' : '<b>Preflop</b>', button(`${SEATS[s.n.player]} ${esc(s.n.actions[s.a].label)}`));
     if (s.k === 'act') out.push(button(`${esc(nameOf(pot, s.p))} ${esc(s.label)}`));
     const cards = s.k === 'start' ? given() : s.k === 'flop' ? s.cards : s.k === 'card' ? [s.card] : [];
-    if (s.k === 'start' && !cards.length) out.push(`<span class="mute">${esc([0, 1].map(p => nameOf(pot, p)).join(' vs '))}</span>`);
     if (cards.length) { n += cards.length; out.push(`<b>${cap(STREETS[n - 3])}</b>`, s.k === 'start' ? button(cards.map(chip).join(''), 'Go to the first decision', 1) : button(cards.map(chip).join(''), 'Pick other cards')); }
   });
   el.innerHTML = out.join('') || '<span class="mute">Nobody has acted yet. Pick an action for UTG, or click a seat to fold round to it.</span>';

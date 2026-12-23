@@ -28,7 +28,6 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 | 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100 and 125% of the pot. |
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and bet sizes for each street. Load examples and save spots. |
 | 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
-| 🛡️ **Big blind tool and Calibrate** | At the bottom of the Solver page: big-blind defence for any stack, sizes and opening range. **Calibrate** measures the value of position from real flop solves. |
 | ♠️ **Push/fold + ICM** | Short-stack shove and call ranges in chip EV, or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | Hand or range against hand or range, preflop or on any board. Results on a board are exact. |
 | 🎮 **Practice** | Play turn and river spots against the solver and see how much EV each decision cost. |
@@ -76,7 +75,7 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 - **Threads:** the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
 - **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
 - **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville).
-- **Before the flop:** the answers for the six-player table are solved in advance. All-ins use exact equity, and pots that reach the flop are shared by equity plus a position bonus. The bonus is either fixed, or measured per hand by solving a fixed sample of flops.
+- **Before the flop:** the answers for the six-player table are solved in advance. All-ins use exact equity, and pots that reach the flop are shared by equity plus a bonus for position, measured per hand by solving a sample of flops.
 
 👉 The full write-up, with diagrams, is in **[docs/how-it-works.md](docs/how-it-works.md)**.
 
@@ -100,8 +99,6 @@ A hand that starts before the flop, button against big blind on K♥7♦2♣, me
 
 The page picks as many flop sizes as fit your memory limit and solve in about two minutes. It shows the time and memory of each choice before you deal the flop.
 
-**Calibrate** solves many flops of about 1.2 GB each. On an 8-core Ryzen 7 9700X with 15 threads, one takes about 30 seconds: roughly 25 minutes for Quick (12 flops, 2 rounds) and 75 minutes for Accurate (24 flops, 3 rounds). The page estimates the time for your computer, and you can stop and go on later.
-
 ## Project structure
 
 ```
@@ -116,9 +113,6 @@ poker-gto-lab/
 │   │   ├── poker.js        #   cards, hand evaluation, ranges
 │   │   ├── postflop.js     #   game tree + Discounted CFR solver
 │   │   ├── table.js        #   six-handed preflop table: rules and stored ranges
-│   │   ├── preflop.js      #   big blind model
-│   │   ├── calibrate.js    #   measures the preflop model's position bonus from flop solves
-│   │   ├── flop-sample.js  #   the fixed flops used for that
 │   │   ├── pushfold.js     #   push/fold equilibrium (CFR+)
 │   │   ├── icm.js          #   Independent Chip Model
 │   │   └── hand-history.js #   PokerStars / GGPoker parser and stats
@@ -136,20 +130,17 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 67 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 47 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
 - the multi-threaded solver matches the single-threaded one exactly;
 - the memory estimate matches the real tree;
-- in the preflop model both players' shares add up to 1, their EVs add up to the pot, and a fixed edge gives the same answer as before calibration existed;
-- the six-handed table gives the same answer as the big blind model when only two players take part;
+- the six-handed table gives the same answer as a separate two-player solver when only two players take part;
 - one hand can be played from the first decision to a showdown, with the right pot, stacks and ranges at every step;
 - all 713 two-player pots carry the right numbers to the flop, and the usual ones fit in memory;
 - solving the turn or river again gives both players the same hands and nearly the same value as before;
-- a calibration that was stopped and resumed gives the same result as one that wasn't;
-- the big blind tool's default sizes work at every stack depth;
-- the page loads nothing from other servers;
+- the page loads nothing from other servers, and its code only uses elements that exist;
 - 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call);
 - winner-take-all ICM equals chip EV;
 - chips are conserved in every parsed hand history.
@@ -165,8 +156,6 @@ These limits are there by design:
 - **After the flop, two players only.** A hand with three players stops when they reach the flop.
 - **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all five sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
 - **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. Raises are always 60% of the pot, once per street. Set up your own spot for anything else.
-- **Calibration measures single-raised and 3-bet pots, without raises after the flop.** 4-bet pots keep the fixed position edge. Raises would make many flops several times slower to solve, and in a small test they changed only a few percent of the big blind's hands.
-- **Calibrated numbers are estimates.** How often the big blind folds instead of calling can be several points off. The page shows the uncertainty.
 - **Flop solves need memory**, from 0.1 GB to more than 3 GB, depending on the ranges and bet sizes. Turn and river spots are light.
 - **Saved spots stay in your browser.** They can't be shared by link.
 

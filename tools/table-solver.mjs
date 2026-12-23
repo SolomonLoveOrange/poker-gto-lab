@@ -1,8 +1,8 @@
 // Solves the six-handed preflop table (src/engine/table.js) with Discounted CFR. Used by build_table.mjs and the tests.
 // Every player is updated in one pass over the tree. Two approximations: folded players' cards are ignored, and
 // postflop play is not solved. A flop's value is equity plus a bonus for position:
-//   - two players, single-raised or 3-bet pot: bonuses per hand measured by calibration (engine/calibrate.js), if given;
-//   - two players otherwise: share = e + edge * e * (1 - e) for the player in position, as on the big blind page;
+//   - two players, single-raised or 3-bet pot: bonuses per hand measured from real flop solves (table-bonuses.json), if given;
+//   - two players otherwise: share = e + edge * e * (1 - e) for the player in position;
 //   - three players: equity against both opponents at once, plus the same fixed edge for the last player to act.
 // Three-player equities come from dealt hands (build_table.mjs), four or more from the equities against each opponent.
 import { CLASS_SIZE as SIZE } from '../src/engine/poker.js';
