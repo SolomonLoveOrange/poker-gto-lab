@@ -5,9 +5,9 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { CLASS_SIZE, COMBOS, classWeights, parseCard, parseCards, parseRange } from '../src/engine/poker.js';
 import { Solver, buildTree, makeHands, parseSizes } from '../src/engine/postflop.js';
-import { STACK, buildTable, decodeTable, flopSpot, rangesAt } from '../src/engine/table.js';
+import { STACK, buildTable, chance, decodeTable, flopSpot, rangesAt } from '../src/engine/table.js';
 import { estimate } from '../src/solver/coordinator.js';
-import { actionColors } from '../src/ui/common.js';
+import { actionColors, advice, shareNumbers } from '../src/ui/common.js';
 import { BET_SIZES, FIRST_SPOT, RAISES, SIZES, flopSizes, laterSizes, namesWith, picksOf, spotJob, textOf } from '../src/ui/setup.js';
 
 const table = decodeTable(buildTable(), new Uint8Array(gunzipSync(readFileSync(new URL('../data/table6.bin', import.meta.url)))));
@@ -103,6 +103,41 @@ test('every bet size has its own colour, also with all-in', () => {
   for (let n = 1; n <= BET_SIZES.length; n++) {
     const cols = actionColors([{ kind: 'check' }, ...BET_SIZES.slice(0, n).map(() => ({ kind: 'bet' })), { kind: 'allin' }]);
     assert.equal(new Set(cols).size, n + 2, `${n} sizes: ${cols}`); assert.ok(cols.every(Boolean));
+  }
+});
+
+test('the Random button picks each action as often as the solver takes it', () => {
+  assert.deepEqual(shareNumbers([0.7, 0.3]), [[1, 70], [71, 100]]); assert.deepEqual(shareNumbers([0, 1, 0]), [null, [1, 100], null]); assert.deepEqual(shareNumbers([0.004, 0.996]), [null, [1, 100]]);
+  let checked = 0;
+  (function go(n, depth) {                                                                        // every hand at the first decisions of the preflop table
+    if (n.type !== 'node' || depth > 4) return;
+    for (let h = 0; h < 169; h++) {
+      const p = n.actions.map((_, a) => chance(n, a, h)), shares = shareNumbers(p), hits = p.map(() => 0); checked++;
+      for (let x = 1; x <= 100; x++) { const on = shares.flatMap((s, a) => (s && x >= s[0] && x <= s[1] ? [a] : [])); assert.equal(on.length, 1, `${x} belongs to one action`); hits[on[0]]++; }
+      p.forEach((x, a) => { close(hits[a], 100 * x, 1.001, 'as often as the solver'); if (!x) assert.equal(hits[a], 0); });
+    }
+    n.children.forEach(c => go(c, depth + 1));
+  })(table.root, 0);
+  assert.ok(checked > 10000);
+});
+
+test('a clear choice needs no roll, and a close one does', () => {
+  const sure = (...p) => advice(p).sure;
+  assert.deepEqual([sure(0, 1), sure(0.9, 0.1), sure(0.06, 0.94), sure(0.89, 0.11), sure(0.5, 0.5), sure(0, 0.64, 0.36)], [1, 0, 1, null, null, null]);
+  assert.equal(sure(0.88, 0.04, 0.04, 0.04), 0, 'many tiny actions are still a clear choice');
+  assert.deepEqual(advice([0.02, 0.6, 0.38]).shares, [null, [1, 61], [62, 100]], 'an action under 5% is never rolled');
+  assert.deepEqual(advice([0, 3, 1]).shares, [null, [1, 75], [76, 100]], 'the parts need not add up to 1');
+});
+
+test('a hand that is added with a tiny weight gets a good answer, and the other player keeps the same value', () => {
+  const pot = flop('Raise', 'Fold', 'Call'), board = ['Kh', '7d', '2c', '5s', '9h'], spot = { ...pot, ...laterSizes('river'), board }, extra = 'Js3d';
+  assert.equal(parseRange(pot.ip)[COMBOS.findIndex(([a, b]) => [a, b].sort().join() === [parseCard('Js'), parseCard('3d')].sort().join())], 0, 'the button never has it');
+  const [plain, added] = [pot.ip, `${pot.ip}, ${extra}:0.001`].map(ip => { const s = solverFor({ ...spot, ip }); s.iterate(400); return s; });
+  const value = s => { let w = 0, x = 0; for (const h of s.report([]).hands) if (Number.isFinite(h.ev)) { w += h.weight; x += h.weight * h.ev; } return x / w; };
+  close(value(plain), value(added), 0.002 * pot.pot, "the big blind's EV"); assert.ok(added.exploitability() < 0.5);
+  for (const path of [[{ a: 0 }], [{ a: 1 }]]) {                                                    // the button after a check, and facing a bet
+    const find = mode => added.report(path, mode).hands.find(h => h.combo.includes('Js') && h.combo.includes('3d')), h = find(), best = Math.max(...find('br').actEV);
+    close(h.strat.reduce((a, b) => a + b), 1, 1e-6, 'its actions add up'); close(h.ev, best, 0.01 * pot.pot, 'it plays nearly as well as possible');
   }
 });
 

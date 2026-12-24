@@ -36,6 +36,20 @@ The Solver page is one hand. The page keeps a list of everything that happened (
 3. **When you deal the flop**, the [postflop solver](#the-postflop-solver) solves it to the river, for every turn and river card at once. Every decision on the flop is then looked up in the solved tree.
 4. **When you deal the turn or the river**, that street is solved again with more bet sizes, using the hands both players still have at that point. This takes a few seconds at most. Going back keeps the solved flop, turn and river, so nothing is solved twice.
 
+**Playing a hand both ways.** Many hands are played in two or more ways. Pick your two cards on the Solver page, or click a hand in the grid and then its suits. The page tells you which case you are in:
+
+- **Clear:** the solver takes one action at least 90% of the time. The page marks it, and there is nothing to roll.
+- **Close:** the **Random** button rolls a number from 1 to 100 and shares the numbers out over the actions. If a hand calls 64% of the time and raises 36%, then 1 to 64 is a call and 65 to 100 a raise. An action under 5% is left out, because that can be just a small error of the solver.
+
+After the flop, the numbers are for exactly your two cards, so A♥K♥ and A♣K♣ can have different answers on the same board. The 90% and 5% are choices made for this page, not poker theory.
+
+**Hands the solver would not have.** You may hold a hand that a good player folded or played differently earlier. There are two cases:
+
+- **The hand is not in the range when a street starts.** The solver adds it with a very small weight, a thousandth of a normal hand. This gives an answer for it, and the other player hardly notices. In one check on Q♥7♥2♣, adding 7♠2♦ to the button's hands left the big blind's EV at 1.94 bb. The button's check moved by about 1 point and its bet sizes by up to 3.5 points, because those sizes are worth nearly the same. If you pick the cards after the street is solved, press **Solve with this hand**.
+- **The hand left the solver's plan on this street.** If the solver plays your hand this way less than 1% of the time, its percentages mean little. The page then shows what each action wins from here on average, if you play well afterwards, and marks the best one.
+
+Before the flop, every hand has an answer in the table. For a hand that almost never gets there, the page calls it a rough guess.
+
 The two parts are solved separately, so they are not one equilibrium: before the flop, the value of seeing a flop is an estimate.
 
 **Bet sizes.** Both players can bet 33, 50, 75, 100, 125 or 150% of the pot. The problem is memory: every size makes a new branch, and each branch goes on over 49 turn cards and 48 river cards. All six sizes on all three streets would need far more than a browser has. So the page splits the work:

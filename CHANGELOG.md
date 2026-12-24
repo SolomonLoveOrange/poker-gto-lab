@@ -2,6 +2,19 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.14.0] - 2026-12-25
+
+### Added
+- **Pick your own two cards on the Solver page, and see what to do with them.** Or click a hand in the grid, then its suits on the right. The page keeps your cards for the whole hand. After the flop, the answer is for exactly those cards and suits.
+- **No roll when the choice is clear.** If the solver takes one action at least 90% of the time, the page marks it.
+- **A Random button for close choices.** It rolls a number from 1 to 100 and marks an action, as often as the solver plays each one. Actions under 5% are left out.
+- **An answer for hands the solver would not have.** They are solved with a very small weight, so the other player's strategy hardly changes. After an unusual action on the same street, the page shows what each action is worth.
+
+### Changed
+- Cards in a player's hand can no longer be dealt on the board.
+
+Three new tests (74 in total).
+
 ## [3.13.0] - 2026-12-25
 
 ### Added

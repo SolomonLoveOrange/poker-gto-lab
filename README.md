@@ -25,7 +25,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 
 | Tool | What it does |
 |---|---|
-| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot. |
+| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot. Pick your two cards, or click a hand in the grid and then its suits, to see what to do. If one action is clearly best, the page says so. If it is close, **Random** rolls for you, as often as the solver plays each action. |
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Save spots to open them again. |
 | ⚡ **Solves on your graphics card** | A flop takes seconds with WebGPU. Without a fast graphics card, the same solve runs on all your CPU cores. You choose the accuracy, time limit and memory limit. |
 | ♠️ **Push/fold + ICM** | Which hands go all-in from each seat with a short stack, and which hands call, in chip EV or with ICM for bubbles, final tables and Sit & Gos. |
@@ -137,7 +137,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 71 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 74 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -149,6 +149,8 @@ Runs 71 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - all 713 two-player pots carry the right numbers to the flop, and the usual ones fit in memory;
 - solving the turn or river again gives both players the same hands and nearly the same value as before;
 - the equity of a range against a range matches a full count of every hand and card;
+- the Random button picks each action as often as the solver plays it, and a clear choice needs no roll;
+- a hand the solver would never have still gets a good answer, and the other player's value stays the same;
 - the explanations in Practice name an action that really is best, with the right numbers;
 - the page loads nothing from other servers, and its code only uses elements that exist;
 - 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call), and the other seats agree with a slower solver without their limits;

@@ -6,6 +6,17 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const pct = (x, d = 1) => (Number.isFinite(x) ? (x * 100).toFixed(d) + '%' : '–');
 export const num = (x, d = 2) => (Number.isFinite(x) ? (x < 0 ? '−' : '') + Math.abs(x).toFixed(d) : '–');
+// The numbers 1 to 100 shared out over the actions by how often each is taken: [first, last] for each action, or null if it gets none
+export function shareNumbers(often) {
+  const all = often.reduce((s, x) => s + x, 0); let sum = 0, last = 0;
+  return often.map(x => { sum += x; const first = last + 1; last = Math.round(100 * sum / all); return last >= first ? [first, last] : null; });
+}
+// What to do with one hand, from how often each action is taken. Actions under 5% are left out: they can be just the small error of the solver.
+// sure: the action that is taken 90% of the time or more, so there is no need to roll, or null. shares: the numbers from 1 to 100 of each action.
+export function advice(often) {
+  const all = often.reduce((s, x) => s + x, 0), kept = often.map(x => (x >= 0.05 * all ? x : 0)), top = Math.max(...kept);
+  return { sure: top >= 0.9 * kept.reduce((s, x) => s + x, 0) ? kept.indexOf(top) : null, shares: shareNumbers(kept) };
+}
 export const combosOf = cw => cw.reduce((s, x, i) => s + x * CLASS_SIZE[i], 0);
 
 // ---- action colours: fold blue, check/call green, bets and raises red, darker when bigger, all-in darkest ----
