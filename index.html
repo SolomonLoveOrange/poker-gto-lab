@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GTO Lab · Poker GTO solver in your browser</title>
-<meta name="claude:search" content="A dark-themed poker study lab for No-Limit Hold'em: a solver that plays one hand from the first preflop decision to the river and shows every hand's game theory optimal strategy, solving flops on several CPU threads, practice against the solver with EV loss per decision, an equity calculator, push/fold with chip EV and ICM, a preflop trainer, editable open charts, and hand history review with a hand replayer and AI coaching. Looks like a dark solver study app with colour-coded 13x13 strategy grids.">
+<meta name="claude:search" content="A dark-themed poker study lab for No-Limit Hold'em: a solver that plays one hand from the first preflop decision to the river and shows every hand's game theory optimal strategy, solving flops on the graphics card in seconds, practice against the solver with EV loss per decision, an equity calculator, push/fold with chip EV and ICM, a preflop trainer, editable open charts, and hand history review with a hand replayer and AI coaching. Looks like a dark solver study app with colour-coded 13x13 strategy grids.">
 <meta name="description" content="GTO Lab: a free, in-browser poker GTO solver and study lab for No-Limit Hold'em. Play a hand from the first preflop decision to the river and see how every hand should play. Also push/fold with ICM, equity calculator, practice mode, trainer and hand review.">
 <meta name="theme-color" content="#0d1015">
 <meta property="og:title" content="GTO Lab: poker GTO solver in your browser">
@@ -187,8 +187,9 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(
       <label>Accuracy<select id="svAcc"><option value="1">1% · fast</option><option value="0.5">0.5%</option><option value="0.3">0.3%</option><option value="0.1">0.1% · precise</option></select></label>
       <label>Time limit<select id="svTime"><option value="30">30 seconds</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option></select></label>
       <label>Memory limit<select id="svMem"><option value="1000">1 GB</option><option value="2000">2 GB</option><option value="4000">4 GB</option><option value="8000">8 GB</option><option value="12000">12 GB</option><option value="16000">16 GB</option></select></label>
+      <label hidden>Solve on<select id="svCard"><option value="1">Graphics card</option><option value="0">Processor (CPU)</option></select></label>
       <label>CPU threads<select id="svThreads"></select></label></div>
-      <p class="mute small" style="margin:10px 0 0">Accuracy is how far from perfect play the answer may be, in % of the pot. The memory limit is the most a solve may take, and the browser needs 2 to 3 GB on top. A solve only takes what it needs, and more memory doesn't make it faster. Keep the limit under about half your computer's RAM: 16 GB, the most a browser tab can hold, needs a computer with 32 GB.</p></div>
+      <p class="mute small" style="margin:10px 0 0">Accuracy is how far from perfect play the answer may be, in % of the pot. The solver uses your graphics card if it is fast enough, and otherwise the processor, which gives the same answers but takes much longer. The memory limit is the most a solve may take: from the graphics card's own memory, or from your computer's RAM if the processor solves. A solve only takes what it needs. Keep the limit under about half of what you have.</p></div>
   </details>
 </section>
 

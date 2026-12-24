@@ -27,7 +27,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 |---|---|
 | 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot. |
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Save spots to open them again. |
-| 🧵 **Multi-threaded** | Splits big trees across your CPU cores with Web Workers. You choose the accuracy, time limit, memory limit and number of threads. |
+| ⚡ **Solves on your graphics card** | A flop takes seconds with WebGPU. Without a fast graphics card, the same solve runs on all your CPU cores. You choose the accuracy, time limit and memory limit. |
 | ♠️ **Push/fold + ICM** | Which hands go all-in from each seat with a short stack, and which hands call, in chip EV or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | How often a hand or range wins against another, preflop or on any board. Click the cards and the numbers follow. Results on a board are exact. |
 | 🎮 **Practice** | Play hands from the flop, turn or river against the solver. After each decision you see what it cost and why, in plain words. |
@@ -72,7 +72,8 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 ## How it works
 
 - **From the flop on:** your computer solves the hand when you deal the flop, and solves the turn and the river again with more bet sizes when you deal those cards. Discounted CFR (α = 1.5, β = 0, γ = 2), vectorised over all combos, with exact card removal and a linear-time showdown sweep. Chance nodes deal every turn and river card, so all-ins run out exactly.
-- **Threads:** the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
+- **Graphics card:** with WebGPU, all boards, hands and decisions of the same depth are worked out at once. Turn and river cards that play the same, because only their suit is different, are solved once.
+- **Processor:** without a fast graphics card, the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
 - **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
 - **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville). From the earlier seats, up to two players can call.
 - **Before the flop:** the answers for the six-player table are solved in advance. All-ins use exact equity, and pots that reach the flop are shared by equity plus a bonus for position, measured per hand by solving a sample of flops.
@@ -81,23 +82,22 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 
 ### Typical solve times
 
-Two spots that start on a later street, measured on a single thread. Wider ranges and more bet sizes make trees bigger; more threads make them faster.
+Solving the flop to the river, button against big blind on K♥7♦2♣, at the default accuracy of 0.5% of the pot:
 
-| Spot | Memory | Time to within about 1% of the pot |
-|---|---|---|
-| River (two or three sizes each, one raise) | about 1 MB | under 1 second |
-| Turn (one or two sizes each, one raise) | about 15 MB | about 15 seconds |
+| Pot | Bet sizes on the flop | Graphics card (RTX 5060 Ti) | Processor (Ryzen 7 9700X, 15 threads) |
+|---|---|---|---|
+| Single-raised | 33, 75 | **5 s** | 84 s |
+| Single-raised | all six | **15 s** | about 4 minutes |
+| 3-bet | all six | **5 s** | 75 s |
+| 4-bet | all six | **under 1 s** | 6 s |
 
-A hand that starts before the flop, button against big blind on K♥7♦2♣, measured on an 8-core Ryzen 7 9700X with 15 threads at the default 0.5% accuracy:
+- **On the graphics card, a flop with two cards of the same suit takes about half as long**: K♥7♥2♣ with all six sizes takes 8 s.
+- **The turn and the river**, solved again when you deal them, take less than a second on the card. On the processor, the turn takes up to about 7 s.
+- **Memory:** these flops take 0.2 to 3.5 GB on the card, and 0.1 to 3.9 GB on the processor.
 
-| Pot | Bet sizes on the flop | Memory | Flop | Turn | River |
-|---|---|---|---|---|---|
-| Single-raised | 33, 75 (default) | 1.8 GB | 84 s | about 7 s | under 1 s |
-| Single-raised | all six | 3.9 GB | about 4 minutes | about 7 s | under 1 s |
-| 3-bet | all six (default) | 1.5 GB | 75 s | about 2 s | about 1 s |
-| 4-bet | all six (default) | 0.1 GB | 6 s | under 1 s | under 1 s |
+Other cards were not measured. The page tests your card when you open the Solver, uses the processor if the card is too slow, and shows the time and memory of each choice before you deal the flop.
 
-The page picks as many flop sizes as fit your memory limit and solve in about two minutes. It shows the time and memory of each choice before you deal the flop.
+The page picks as many flop sizes as fit your memory limit and solve in about two minutes. On a fast card, that is all six.
 
 ## Project structure
 
@@ -112,6 +112,7 @@ poker-gto-lab/
 │   ├── engine/             # pure poker maths, no DOM: runs in the browser or Node
 │   │   ├── poker.js        #   cards, hand evaluation, ranges
 │   │   ├── postflop.js     #   game tree + Discounted CFR solver
+│   │   ├── suits.js        #   cards that play the same, because only the suit differs
 │   │   ├── explain.js      #   why a decision is right or wrong, in plain words
 │   │   ├── table.js        #   six-handed preflop table: rules and stored ranges
 │   │   ├── pushfold.js     #   push/fold, small blind against big blind (CFR+)
@@ -119,7 +120,10 @@ poker-gto-lab/
 │   │   ├── icm.js          #   Independent Chip Model
 │   │   ├── equity.js       #   how often hands and ranges win
 │   │   └── hand-history.js #   PokerStars / GGPoker parser and stats
-│   ├── solver/             # multi-threaded solving with Web Workers
+│   ├── solver/             # solving in the background with Web Workers
+│   │   ├── gpu.js          #   on the graphics card (WebGPU)
+│   │   ├── shaders.js      #   the programs that run on the card (WGSL)
+│   │   └── coordinator.js  #   on the processor, split over several threads
 │   └── ui/                 # one module per page (solver.js and setup.js share the Solver page)
 ├── data/                   # equity table, preflop ranges and sample hands
 ├── tests/                  # node:test suite
@@ -133,12 +137,13 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 65 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 71 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
 - the multi-threaded solver matches the single-threaded one exactly;
 - the memory estimate matches the real tree;
+- cards that are solved once for several suits really play the same, and every number on the graphics card has its own place;
 - the six-handed table gives the same answer as a separate two-player solver when only two players take part;
 - one hand can be played from the first decision to a showdown, with the right pot, stacks and ranges at every step;
 - all 713 two-player pots carry the right numbers to the flop, and the usual ones fit in memory;
@@ -150,7 +155,7 @@ Runs 65 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - winner-take-all ICM equals chip EV;
 - chips are conserved in every parsed hand history.
 
-Tests run automatically on every push with GitHub Actions.
+Tests run automatically on every push with GitHub Actions. The programs on the graphics card need a real card, so they are not part of these tests: see [how they were checked](docs/how-it-works.md#checked-against-the-processor).
 
 ## Known limits
 
@@ -162,7 +167,8 @@ These limits are there by design:
 - **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all six sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
 - **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. In a spot you set up yourself, you choose the sizes for both players.
 - **There are six bet sizes**, 33, 50, 75, 100, 125 and 150% of the pot. Raises are always 60% of the pot, once per street.
-- **Flop solves need memory**, from 0.1 GB to about 7 GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB, the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
+- **Fast flops need a graphics card and a browser with WebGPU**, such as a recent Chrome or Edge. Only one card, an RTX 5060 Ti, was tested. Everything else works the same without one, but a flop can take minutes.
+- **Flop solves need memory**, up to a few GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB. On the processor that is the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
 - **Practice always plays the same kind of hand**: the button raises and the big blind calls, with up to three bet sizes. After a start on the flop, the turn and river have one size, 75%. The flop is solved to about 1% of the pot, so differences smaller than that are not counted as mistakes.
 - **Push/fold covers six seats**, and at most two players can call. Seats before the small blind start at 5 bb. The ranges can be off by 1 or 2 points, and by up to 4 at 5 bb with antes, in hands where going in and folding are worth nearly the same.
 - **Saved spots stay in your browser.** They can't be shared by link.

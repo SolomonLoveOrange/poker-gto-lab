@@ -28,9 +28,10 @@ export class SolverClient {
       else this.inline({ type, id, ...payload });
     });
   }
-  estimate(cfg, weights) { return this.send('estimate', { cfg, weights }); }
-  // settings: { target (% of pot), maxSeconds, maxIters, memLimit (MB), threads, checkEvery? (fixed accuracy-check interval) }
-  // Resolves to { t, expl, elapsed, stopped, converged }: only a converged solve reached its target.
+  // The graphics card: { name, size, max, speed } (see gpu.js), or null if there is none that can solve
+  card() { return this.send('card', {}); }
+  // settings: { target (% of pot), maxSeconds, maxIters, memLimit (MB), threads, card? ({ work }: use the graphics card), checkEvery? (fixed accuracy-check interval) }
+  // Resolves to { t, expl, elapsed, stopped, converged, card }: only a converged solve reached its target.
   solve(cfg, weights, settings, onProgress) { return this.send('solve', { cfg, weights, settings }, onProgress); }
   // mode: 'ev', or 'br' to compare actions fairly (see Solver.reportFrom)
   report(path, mode) { return this.send('report', { path, mode }); }
@@ -46,7 +47,7 @@ export class SolverClient {
     try {
       inlineMod ??= await import('./coordinator.js');
       const { Coordinator, LocalHelper, boardEquity, checkSettings, estimate } = inlineMod;
-      if (m.type === 'estimate') return this.receive({ type: 'estimate', id: m.id, ...estimate(m.cfg, m.weights) });
+      if (m.type === 'card') return this.receive({ type: 'report', id: m.id, data: null }); // without threads there is only the processor
       if (m.type === 'equity') return this.receive({ type: 'report', id: m.id, data: boardEquity(m.board, m.weights) });
       if (m.type === 'report' || m.type === 'values') {
         if (!this.coord) throw new Error('Nothing solved yet');

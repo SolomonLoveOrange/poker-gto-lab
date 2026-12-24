@@ -5,9 +5,8 @@
 import { CATEGORY, CLASS_NAMES, CLASS_SIZE, COMBOS, categoryOf, classWeights, evalHand, parseCard, parseRange } from '../engine/poker.js';
 import { SEATS, chance, flopSpot, rangesAt } from '../engine/table.js';
 import { SolverClient } from '../solver/client.js';
-import { estimate } from '../solver/coordinator.js';
 import { $, $$, actionColors, actionStyle, cardHTML, combosOf, drawGrid, esc, num, pct } from './common.js';
-import { BET_SIZES, fill, flopSizes, gb, initSetup, laterSizes, memoryFor, onSettings, openForm, pickButtons, setMemory, solveSeconds, solverSettings, speed, spotJob, submit } from './setup.js';
+import { BET_SIZES, cardKnown, cost, fill, findCard, flopSizes, gb, initSetup, laterSizes, learnSpeed, memoryFor, onSettings, openForm, pickButtons, setMemory, solverSettings, spotJob, submit } from './setup.js';
 import { loadTable } from './table-file.js';
 import { local } from '../storage.js';
 
@@ -15,8 +14,8 @@ const RARE = 0.005;                                      // an action taken less
 const STREETS = ['flop', 'turn', 'river'], SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' }, cap = s => s[0].toUpperCase() + s.slice(1);
 
 // One solver for the flop (or a spot set up by hand), one for the turn and one for the river, so that going back a street finds its
-// result again. solved: { key, expl, stopped, run }. held: bytes in use.
-const levels = [{ client: new SolverClient(), solved: null, held: 0 }, { solved: null, held: 0 }, { solved: null, held: 0 }];
+// result again. solved: { key, expl, stopped, run }
+const levels = [{ client: new SolverClient(), solved: null }, { solved: null }, { solved: null }];
 let table = null, runs = 0;
 // The hand so far. Each step is one of:
 //   { k: 'start', spot }              a spot that was set up by hand; only ever first, and it replaces everything before the flop
@@ -36,11 +35,12 @@ export function initSolver(restore) {
   $('#hdBack').onclick = () => go(steps.slice(0, -1));
   $$('#hdView button').forEach(b => b.onclick = () => { view = b.dataset.view; draw(); });
   initSetup({ solver: levels[0].client, restore, onPlay: spot => { if (levels[0].solved?.expl > solverSettings().target) levels[0].solved = null; failed = null; go([{ k: 'start', spot }]); scrollTo(0, 0); } });
-  onSettings(() => { if ($('#hdSizes')) sizeButtons(potNow()); });                 // the memory limit decides which sizes fit
+  onSettings(() => { costs = new WeakMap(); if ($('#hdSizes')) sizeButtons(potNow()); }); // the memory limit and the graphics card decide which sizes fit
   const open = () => { if (['#solver', '#preflop'].includes(location.hash)) load(); };
   addEventListener('hashchange', open); open();
 }
 async function load() {
+  findCard();
   if (table) return;
   try { table = await loadTable(); if (!steps.length) render(); }
   catch (e) { if (!steps.length) $('#hdWho').textContent = `The preflop ranges could not be loaded. ${e.message}`; }
@@ -102,26 +102,26 @@ async function render() {
 
 // ---------------- solving ----------------
 async function solve({ spot, key, level }) {
-  const mine = running = { key, level }, set = solverSettings(), at = levels[level]; let first = null;
+  const mine = running = { key, level }, at = levels[level]; let first = null;
   at.solved = failed = null;
   try {
-    const { cfg, weights } = spotJob(spot); at.client ??= new SolverClient();
+    await findCard(); if (running !== mine) return;
+    const { cfg, weights } = spotJob(spot), set = solverSettings(); at.client ??= new SolverClient();
     const done = await at.client.solve(cfg, weights, { ...set, maxIters: 5000 }, p => {
-      if (p.phase === 'build') at.held = p.bytes;
       if (running !== mine) return;
       if (Number.isFinite(p.expl)) {
         first ??= Math.max(p.expl, set.target * 2);
         mine.part = Math.max(Math.min(1, Math.max(0, Math.log(first / p.expl) / Math.log(first / set.target))), Math.min(1, p.elapsed / set.maxSeconds));
       }
-      mine.text = p.phase === 'build' ? `Getting ready (${gb(p.bytes)} of memory, ${p.threads} thread${p.threads > 1 ? 's' : ''})…` : `${Number.isFinite(p.expl) ? `${p.expl.toFixed(2)}% from perfect` : 'Working…'} · ${fmtTime(p.elapsed)}`;
+      mine.text = p.phase === 'build' ? `Getting ready (${gb(p.bytes)} of memory, ${p.card ? 'on your graphics card' : `${p.threads} thread${p.threads > 1 ? 's' : ''}`})…` : `${Number.isFinite(p.expl) ? `${p.expl.toFixed(2)}% from perfect` : 'Working…'} · ${fmtTime(p.elapsed)}`;
       drawProgress();
     });
     if (running !== mine) return;                                                  // stopped, because the player went somewhere else
     at.solved = { key, expl: done.expl, stopped: done.stopped, run: ++runs };
-    if (done.converged && spot.board.length === 3 && at.held > 4e8) local.set('solveSpeed', done.elapsed / solveSeconds(at.held, set.target, 1, steps.find(s => s.k === 'flop')?.sizes.length));
+    if (spot.board.length === 3) learnSpeed(cost({ cfg, weights }, steps.find(s => s.k === 'flop')?.sizes.length), done);
   } catch (e) {
     if (running !== mine) return;
-    at.held = 0; failed = { key, message: e.message };                             // a failed solve gives its memory back
+    failed = { key, message: e.message };
   }
   running = null; render();
 }
@@ -305,25 +305,26 @@ function dealFlop(pot) {
   sizeButtons(pot);
 }
 // Bet sizes on the flop: the ones chosen last for this kind of pot, or else as many as this computer solves in a good time
-const fits = bytes => bytes == null || bytes <= solverSettings().memLimit * 1e6;
-const seconds = (bytes, sizes) => solveSeconds(bytes, solverSettings().target, speed(), sizes.length);
-function need(pot, sizes) {                                                        // bytes, measured on one flop: they hardly differ
-  const seen = pot.need ??= {};
-  if (!(sizes in seen)) try { const { cfg, weights } = spotJob({ ...pot, ...flopSizes(pot, sizes), board: ['Kh', '7d', '2c'] }); seen[sizes] = estimate(cfg, weights).bytes; } catch { seen[sizes] = null; }
+let costs = new WeakMap();
+const fits = need => !need || need.bytes <= solverSettings().memLimit * 1e6;
+function need(pot, sizes) {                                                        // { bytes, seconds } on a flop of three suits. No flop takes more.
+  if (!costs.has(pot)) costs.set(pot, {});
+  const seen = costs.get(pot);
+  if (!(sizes in seen)) try { seen[sizes] = cost(spotJob({ ...pot, ...flopSizes(pot, sizes), board: ['Kh', '7d', '2c'] }), sizes.length); } catch { seen[sizes] = null; }
   return seen[sizes];
 }
 function sizesFor(pot) {
   const saved = local.get('flopSizes', {})[pot.level]?.filter(x => BET_SIZES.includes(x)); if (saved?.length) return saved;
-  return [BET_SIZES, [33, 75, 125], [33, 75]].find(l => fits(need(pot, l)) && seconds(need(pot, l), l) <= 120) || [33];
+  return [BET_SIZES, [33, 75, 125], [33, 75]].find(l => fits(need(pot, l)) && need(pot, l)?.seconds <= 120) || [33];
 }
 function sizeButtons(pot) {
-  const sizes = sizesFor(pot), bytes = need(pot, sizes), ok = fits(bytes), more = !ok && memoryFor(bytes), t = bytes && seconds(bytes, sizes), { maxSeconds, memLimit } = solverSettings();
+  const sizes = sizesFor(pot), it = need(pot, sizes), { bytes, seconds: t } = it || {}, ok = !cardKnown() || fits(it), more = !ok && memoryFor(bytes), { maxSeconds, memLimit } = solverSettings();
   $('#hdSizes').innerHTML = pickButtons(BET_SIZES, sizes);
   $$('#hdSizes button').forEach(b => b.onclick = () => {
     const x = +b.dataset.x, next = sizes.includes(x) ? sizes.filter(y => y !== x) : BET_SIZES.filter(y => y === x || sizes.includes(y));
     if (next.length) { local.set('flopSizes', { ...local.get('flopSizes', {}), [pot.level]: next }); sizeButtons(pot); }
   });
-  $('#hdNeed').innerHTML = bytes == null ? '' : ok ? `Solving the flop takes about <b>${fmtTime(Math.min(t, maxSeconds))}</b> and ${gb(bytes)} of memory.${t > maxSeconds ? ' It stops at your time limit, so it will be less exact.' : ''}`
+  $('#hdNeed').innerHTML = !it ? '' : !cardKnown() ? 'Looking at your graphics card…' : ok ? `Solving the flop takes about <b>${fmtTime(Math.min(t, maxSeconds))}</b> and ${gb(bytes)} of memory.${t > maxSeconds ? ' It stops at your time limit, so it will be less exact.' : ''}`
     : `<span class="neg">This needs ${gb(bytes)} of memory, more than your ${memLimit / 1000} GB limit.</span> Turn off a size${more ? ` or <button type="button" class="ghost sm" id="hdMore">allow ${more / 1000} GB</button>` : '.'}`;
   if (more) $('#hdMore').onclick = () => setMemory(more);
   $('#hdScene .deck').inert = !ok; $('#hdRandom').disabled = !ok; if ($('#hdSame')) $('#hdSame').disabled = !ok;

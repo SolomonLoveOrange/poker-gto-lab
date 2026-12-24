@@ -2,6 +2,20 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.13.0] - 2026-12-25
+
+### Added
+- **Solving on the graphics card.** With WebGPU, a flop takes seconds instead of minutes. On an RTX 5060 Ti, a single-raised pot on K♥7♦2♣ takes 5 seconds instead of 84, and 15 seconds instead of about 4 minutes with all six bet sizes. The turn and river take less than a second.
+- The page tests your card when you open the Solver. If there is no card, or it is too slow, the processor solves as before. If the card stops in the middle of a solve, the processor takes over.
+- **"Solve on"** in Solver settings, to choose between the graphics card and the processor.
+
+### Changed
+- On the card, turn and river cards that play the same are solved once. A flop with two cards of the same suit takes about half the time.
+- With a fast card, all six bet sizes are on from the start in every pot, and the memory limit starts at 4 GB.
+- Practice on the flop is ready after a few seconds.
+
+Six new tests (71 in total).
+
 ## [3.12.0] - 2026-12-23
 
 ### Added

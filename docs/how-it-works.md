@@ -1,11 +1,13 @@
 # How GTO Lab works
 
-This page explains the maths and the engineering behind each tool. Everything runs in the browser in plain JavaScript (ES modules and Web Workers), with no server and no build step.
+This page explains the maths and the engineering behind each tool. Everything runs in the browser in plain JavaScript (ES modules, Web Workers and WebGPU), with no server and no build step.
 
 - [Poker basics](#poker-basics)
 - [One hand, from the first decision to the river](#one-hand-from-the-first-decision-to-the-river)
 - [The postflop solver](#the-postflop-solver)
+- [Solving on the graphics card](#solving-on-the-graphics-card)
 - [Solving on several threads](#solving-on-several-threads)
+- [Practice](#practice)
 - [Push/fold and ICM](#pushfold-and-icm)
 - [The preflop table](#the-preflop-table)
 - [Equity calculator](#equity-calculator)
@@ -32,14 +34,14 @@ The Solver page is one hand. The page keeps a list of everything that happened (
 1. **Before the flop** every decision is looked up in the [preflop table](#the-preflop-table).
 2. **When two players see the flop**, the page takes both ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out.
 3. **When you deal the flop**, the [postflop solver](#the-postflop-solver) solves it to the river, for every turn and river card at once. Every decision on the flop is then looked up in the solved tree.
-4. **When you deal the turn or the river**, that street is solved again with more bet sizes, using the hands both players still have at that point. This takes seconds. Going back keeps the solved flop, turn and river, so nothing is solved twice.
+4. **When you deal the turn or the river**, that street is solved again with more bet sizes, using the hands both players still have at that point. This takes a few seconds at most. Going back keeps the solved flop, turn and river, so nothing is solved twice.
 
 The two parts are solved separately, so they are not one equilibrium: before the flop, the value of seeing a flop is an estimate.
 
 **Bet sizes.** Both players can bet 33, 50, 75, 100, 125 or 150% of the pot. The problem is memory: every size makes a new branch, and each branch goes on over 49 turn cards and 48 river cards. All six sizes on all three streets would need far more than a browser has. So the page splits the work:
 
-- **On the flop** you choose the sizes. The page starts with as many as fit your memory limit and solve in about two minutes. A player who only called before the flop gets one size for betting first, because that player rarely does. In this solve, the turn and river have one size, 75%. More flop sizes cost time but often change little: button against big blind on K♥7♦2♣, the big blind's EV is 2.25 bb with two sizes (84 seconds) and 2.25 bb with all six (about 4 minutes).
-- **On the turn** all six sizes are there. Only one turn card has to be solved, so this needs at most about 0.3 GB. The river inside this solve has one size, 75%.
+- **On the flop** you choose the sizes. The page starts with as many as fit your memory limit and solve in about two minutes. A player who only called before the flop gets one size for betting first, because that player rarely does. In this solve, the turn and river have one size, 75%. More flop sizes cost time but often change little: button against big blind on K♥7♦2♣, the big blind's EV is 2.25 bb with two sizes and 2.25 bb with all six.
+- **On the turn** all six sizes are there. Only one turn card has to be solved, so this needs little memory. The river inside this solve has one size, 75%.
 - **On the river** all six sizes are there too.
 
 A spot you set up yourself works the same way. You choose the sizes of both players for the street it starts on, and whether they can raise or go all-in at any time. Later streets are solved again with all six sizes when you deal them. Hands opened from Hand review work this way too.
@@ -94,16 +96,65 @@ At a showdown the combos are sorted by hand strength once per board, then one sw
 
 Accuracy is measured as **exploitability**: how much a perfect counter-strategy would win against the current strategy, averaged over both players, as a % of the pot. The solver runs a best-response pass every few iterations and stops when it reaches your accuracy target, your time limit, or when you press Stop.
 
+Newer recipes were tried on real flops, and the usual settings stayed:
+
+| Recipe | Result |
+|---|---|
+| DCFR with γ = 5 | About 10% fewer rounds. But on one of two flops, rarely played lines were two to four times less exact, so it was left out |
+| PDCFR+ (2024) and [APDCFR+](https://arxiv.org/abs/2503.12770) (2025) | More rounds than DCFR: 104 to 172 instead of 80 to 104 |
+| γ that changes during the solve | No better, and slower to reach 0.3% |
+
+## Solving on the graphics card
+
+[`src/solver/gpu.js`](../src/solver/gpu.js) · [`src/solver/shaders.js`](../src/solver/shaders.js) · [`src/engine/suits.js`](../src/engine/suits.js)
+
+A graphics card does thousands of small sums at the same time, if they are all alike. This solver is arranged for that. It is the same method on the same tree, so it gives the same answers.
+
+**One plan for every board.** The betting on a street looks the same for every card that is dealt. So the tree is kept once per street, and each decision has one number per hand *and per board*. On a flop there are 49 turn boards and 2,352 orders of turn and river.
+
+**One layer at a time.** Decisions of the same depth, player and number of actions form a group, and one program works out the whole group for all boards and hands together. A round has these steps for each player:
+
+| Step | What it does |
+|---|---|
+| `down` | From the first decision on: how often each hand gets to each decision |
+| `fold`, `show` | What each hand wins at the end of the hand |
+| `up` | Back to the start: the value of each hand, and what the solver learns from it |
+| `deal` | Between streets: the average over all cards that can come |
+
+**A showdown with one running sum.** The hands of both players are sorted by strength once per river. Winning, a tie and losing can then be written as *half × (weaker hands + weaker or equal hands) − put in × all hands*, so one walk over the sorted hands is enough.
+
+**Suits that play the same.** On K♥7♥2♣, nothing changes if spades and diamonds swap places. The turn cards 5♠ and 5♦ then have the same solution, with the suits of the hands swapped. This only counts if the ranges stay the same too: one exact hand in a range is enough to rule a swap out. The page only solves one card of each such group:
+
+| Flop | Turn and river orders solved |
+|---|---|
+| Three suits (K♥7♦2♣) | 2,352 |
+| Two hearts (K♥7♥2♣) | 1,429 |
+| Three hearts (K♥7♥2♥) | 675 |
+
+**Memory.** What the solver has to remember is kept as 16-bit numbers, if the card can do that. This halves the memory. The accuracy is then limited to about 0.01% of the pot, far below the 0.1% that the page offers. The rest is working space: if it doesn't fit your memory limit, the turn cards are done in batches, which is a little slower.
+
+**Which one solves.** When you open the Solver, a small flop is solved on the card for a moment. The card is used if it has at least a twentieth of the speed of the one the page was measured on, and otherwise the processor is. Slower cards get their work in smaller pieces, so the screen stays smooth. If the card runs out of memory or stops, the processor starts the solve again.
+
+### Checked against the processor
+
+Tests on GitHub have no graphics card, so this was checked by hand in Chrome on an RTX 5060 Ti:
+
+- The strategy found by the card was copied into the processor's tree, with every suit filled in, and the processor measured how far it is from perfect. On seven boards, with and without suits that play the same, both gave the same accuracy to within 0.0001% of the pot after 40 rounds.
+- 16-bit and 32-bit numbers were equally exact in lines that are often played and in lines that almost never are.
+- In the pot above, the big blind's EV is 2.25 bb on the card and on the processor.
+- Chrome's graphics process was crashed on purpose in the middle of a solve. The processor finished it.
+
 ## Solving on several threads
 
 [`src/solver/`](../src/solver)
 
-A flop tree can need hundreds of megabytes and many seconds per iteration, so solving happens away from the page:
+Without a fast graphics card, the processor solves. A flop tree can need hundreds of megabytes and many seconds per iteration, so solving happens away from the page:
 
 ```mermaid
 flowchart LR
   UI["Page<br/>(solver, practice, equity)"] -- "solve / report / values" --> W["Solver thread<br/>(worker.js)"]
-  W --> C["Coordinator<br/>first street"]
+  W -- "fast graphics card" --> G["Graphics card<br/>(gpu.js)"]
+  W -- "otherwise" --> C["Coordinator<br/>first street"]
   C -- "cards 0, K, 2K…" --> H1["Helper thread 1"]
   C -- "cards 1, K+1, 2K+1…" --> H2["Helper thread 2"]
   C -- "…" --> HK["Helper thread K"]
@@ -124,7 +175,7 @@ Splitting the work this way gives exactly the same numbers as solving on one thr
 
 [`src/ui/practice.js`](../src/ui/practice.js) · [`src/engine/explain.js`](../src/engine/explain.js)
 
-Practice solves one spot and then plays hands on it. The button raised and the big blind called, with the ranges of the preflop table. Your hand and the solver's hand are drawn from those ranges, and the solver plays its hand by its own strategy, with the right chance for every action. A flop is solved to 1% of the pot with bets of 33, 75 and 150% for the button, 75% on the turn and river, and a raise on the flop. The big blind always checks first on the flop, which is nearly always right after only calling. This keeps the solve to about 1.9 GB. With a lower memory limit, the button gets one or two sizes less. Turn and river spots start after both players checked, have bets of 50, 100 and 150% for both players, and take a moment.
+Practice solves one spot and then plays hands on it. The button raised and the big blind called, with the ranges of the preflop table. Your hand and the solver's hand are drawn from those ranges, and the solver plays its hand by its own strategy, with the right chance for every action. A flop is solved to 1% of the pot with bets of 33, 75 and 150% for the button, 75% on the turn and river, and a raise on the flop. The big blind always checks first on the flop, which is nearly always right after only calling. This keeps the solve to about 2 GB. With a lower memory limit, the button gets one or two sizes less. Turn and river spots start after both players checked, have bets of 50, 100 and 150% for both players, and take a moment.
 
 **What a decision costs** is the value of the best choice minus the value of yours. Both are worked out against the solver's strategy, and count on you playing as well as possible afterwards (`report(path, 'br')`). The average strategy can't be used for this. It has hardly learned how to go on after an action it never takes, so it would make that action look too bad: on K♥7♦2♣5♠, by 0.2 to 0.6 bb on average.
 

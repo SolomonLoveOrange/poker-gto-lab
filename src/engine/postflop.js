@@ -18,6 +18,7 @@ export function parseSizes(text) {
   if (parts.length !== 1 && parts.length !== 3) throw new Error('Write sizes as one list, or as three lists for flop / turn / river.');
   return parts.length === 1 ? one(parts[0]) : parts.map(one);
 }
+// split: false = the whole tree, true = the first street with stubs, 'all' = stubs after every street (for the graphics card)
 export function makeBuilder(cfg, { split = false } = {}) {
   const P0 = cfg.pot, S = cfg.stack, thr = cfg.allInAt ?? 0.67;
   const firstStreet = cfg.board.length - 3;
@@ -74,7 +75,7 @@ export function makeBuilder(cfg, { split = false } = {}) {
     const allin = c[0] >= S - 1e-9;
     const cards = []; for (let card = 0; card < 52; card++) if (!board.includes(card)) cards.push(card);
     stats.chance++;
-    if (split && street === firstStreet) {
+    if (split === 'all' || (split && street === firstStreet)) {
       const stub = { type: 'chance', stub: true, id: stubs.length, contrib: c.slice(), board, street: street + 1, allin, cards };
       stubs.push(stub);
       return stub;

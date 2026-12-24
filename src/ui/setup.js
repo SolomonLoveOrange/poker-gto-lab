@@ -2,6 +2,8 @@
 import { parseRange, parseCards, removeDead, classWeights } from '../engine/poker.js';
 import { parseSizes } from '../engine/postflop.js';
 import { POST, SEATS } from '../engine/table.js';
+import { estimate } from '../solver/coordinator.js';
+import { GpuSolver } from '../solver/gpu.js';
 import { $, $$, esc, miniGrid, cardHTML, editRange, pickCard, combosOf } from './common.js';
 import { local, listSpots, addSpot, deleteSpot } from '../storage.js';
 
@@ -39,23 +41,37 @@ export const pickButtons = (options, on) => options.map(x => `<button type="butt
 // The spot the form starts with, until you solve one of your own
 export const FIRST_SPOT = { names: ['BB', 'BTN'], board: ['Kh', '7d', '2c'], pot: 5.5, stack: 97.5, ...SIZES, ...RAISES.flop, oop: BB_DEFEND, ip: BTN_OPEN };
 const CORES = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4) - 1));
-const DEFAULT_SET = { target: 0.5, maxSeconds: 300, memLimit: 2000, threads: CORES };
+const DEFAULT_SET = { target: 0.5, maxSeconds: 300, memLimit: 2000, threads: CORES, card: 1 };
 const STREETS = ['flop', 'turn', 'river'];
-let S = null, picks = null, options = BET_SIZES, settings = { ...DEFAULT_SET, ...local.get('solverSettings', {}) }, estTimer = null, client = null, play = null;
+let S = null, picks = null, options = BET_SIZES, saved = local.get('solverSettings', {}), settings = { ...DEFAULT_SET, ...saved }, estTimer = null, client = null, play = null;
 const listeners = [];
 
-// { target (% of pot), maxSeconds, memLimit (MB), threads }
-export const solverSettings = () => ({ ...settings, threads: Math.max(1, Math.min(settings.threads || 1, CORES)) });
+// The graphics card, once it has been found and measured: { name, size, max, speed }, or null. A slow one is only used if you choose it.
+let card = null, finding = null, looked = false;
+const GOOD = 0.05, onCard = () => !!card && !!settings.card, work = () => 1.2e9 * Math.max(0.1, Math.min(1, 4 * card.speed)); // work: a slow card gets smaller pieces, so the screen stays smooth
+export const cardKnown = () => looked;
+export const findCard = () => (finding ??= client.card().catch(() => null).then(found => {
+  card = found; looked = true;
+  if (card) settings = { ...DEFAULT_SET, card: +(card.speed >= GOOD), memLimit: card.speed >= 0.3 ? 4000 : DEFAULT_SET.memLimit, ...saved };
+  showSettings(); listeners.forEach(fn => fn());
+}));
+
+// { target (% of pot), maxSeconds, memLimit (MB), threads, card: { work } to use the graphics card, or null }. Wait for findCard() before a solve.
+export const solverSettings = () => ({ ...settings, threads: Math.max(1, Math.min(settings.threads || 1, CORES)), card: onCard() ? { work: work() } : null });
 export const onSettings = fn => listeners.push(fn);
 export const solverInputs = () => (S ? { ...S, ...formValues() } : null);
 export const gb = bytes => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / 1e6)) + ' MB');
-// Rough solve time, from a typical desktop. speed corrects it once this computer has solved something.
-const ITERATIONS = { 2: 35, 1: 50, 0.5: 70, 0.3: 95, 0.1: 200 };
-export function solveSeconds(bytes, target, speed = 1, sizes = 1) {
-  const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31;
-  return (3 + (ITERATIONS[target] || 50) * bytes / 1e9 * 5.6 / eff) * speed * (1 + 0.15 * (sizes - 1));
+// What a solve takes: { bytes, seconds }. The time is a rough guess, from a typical desktop. guess: that time before it is corrected
+// by how long the last long solve on this computer really took (see learnSpeed). sizes: how many bet sizes the flop has.
+const ROUNDS = { 1: 50, 0.5: 70, 0.3: 95, 0.1: 200 };
+const speed = () => { const s = local.get(onCard() ? 'cardSpeed' : 'solveSpeed', 1); return s > 0.05 && s < 50 ? s : 1; };
+export function cost({ cfg, weights }, sizes = 1, target = settings.target) {
+  const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31; let bytes, guess;
+  if (onCard()) { const g = new GpuSolver(cfg, weights, card, { work: work(), limit: settings.memLimit * 1e6 }); bytes = g.bytes; guess = 0.5 + ROUNDS[target] * g.plan.numbers / 1e9 * 0.26 / card.speed * (1 + 0.1 * (sizes - 1)); }
+  else { bytes = estimate(cfg, weights).bytes; guess = (3 + ROUNDS[target] * bytes / 1e9 * 5.6 / eff) * (1 + 0.15 * (sizes - 1)); }
+  return { bytes, guess, seconds: guess * speed() };
 }
-export const speed = () => { const s = local.get('solveSpeed', 1); return s > 0.05 && s < 50 ? s : 1; };   // measured by the last long solve on the Solver page
+export function learnSpeed({ guess }, done) { if (done.converged && done.card === onCard() && guess > (done.card ? 1.5 : 15)) local.set(done.card ? 'cardSpeed' : 'solveSpeed', done.elapsed / guess); }
 
 // The smallest memory limit in the menu that is enough, in MB, and choosing it
 export const memoryFor = bytes => [...$('#svMem').options].map(o => +o.value).find(mb => bytes <= mb * 1e6);
@@ -85,14 +101,17 @@ export function initSetup({ solver, onPlay, restore }) {
   $('#svForm').addEventListener('input', () => queueEstimate());
   $('#svSave').onclick = saveForm;
   $('#svThreads').innerHTML = Array.from({ length: CORES }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
-  const menus = { target: '#svAcc', maxSeconds: '#svTime', memLimit: '#svMem', threads: '#svThreads' }, now = solverSettings();
-  for (const [key, id] of Object.entries(menus)) {
-    $(id).value = now[key]; if (!$(id).value) $(id).value = DEFAULT_SET[key];          // a saved value the menu no longer has
-    $(id).onchange = () => { settings = Object.fromEntries(Object.entries(menus).map(([k, m]) => [k, +$(m).value])); local.set('solverSettings', settings); queueEstimate(); listeners.forEach(fn => fn()); };
-  }
+  for (const [key, id] of Object.entries(MENUS)) $(id).onchange = () => { saved = { ...saved, [key]: +$(id).value }; settings = { ...settings, ...saved }; local.set('solverSettings', saved); showSettings(); listeners.forEach(fn => fn()); };
+  showSettings();
   fill(restore || local.get('solverInputs3', null) || FIRST_SPOT);
   $('#svOwn').ontoggle = () => { if ($('#svOwn').open) queueEstimate(); };
+  onSettings(queueEstimate);
   refreshSaved();
+}
+const MENUS = { target: '#svAcc', maxSeconds: '#svTime', memLimit: '#svMem', threads: '#svThreads', card: '#svCard' };
+function showSettings() {
+  for (const [key, id] of Object.entries(MENUS)) { $(id).value = settings[key]; if (!$(id).value) $(id).value = settings[key] = DEFAULT_SET[key]; } // a saved value the menu no longer has
+  $('#svCard').parentElement.hidden = !card; $('#svThreads').parentElement.hidden = onCard();
 }
 // Solves what the form says. Returns false (with a message in the form) if the spot is not complete.
 export function submit() {
@@ -167,11 +186,11 @@ function renderSizes() {
 }
 function queueEstimate() {
   clearTimeout(estTimer);
-  if (!$('#svOwn').open) return;                                         // nobody sees it, and the solver may be busy
-  estTimer = setTimeout(async () => {
+  if (!$('#svOwn').open) return;                                         // nobody sees it
+  estTimer = setTimeout(() => {
     const el = $('#svEst');
     try {
-      const { cfg, weights } = spotJob({ ...S, ...formValues() }), e = await client.estimate(cfg, weights), over = e.bytes > settings.memLimit * 1e6, more = over && memoryFor(e.bytes);
+      const e = cost(spotJob({ ...S, ...formValues() })), over = e.bytes > settings.memLimit * 1e6, more = over && memoryFor(e.bytes);
       el.innerHTML = `Needs about <b class="${over ? 'neg' : ''}">${gb(e.bytes)}</b> of memory${over ? `, more than your ${settings.memLimit / 1000} GB limit. Turn something off${more ? ` or <button type="button" class="ghost sm">allow ${more / 1000} GB</button>` : '.'}` : ''}`;
       if (more) $('button', el).onclick = () => setMemory(more);
     } catch (err) { el.textContent = err.message; }

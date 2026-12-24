@@ -5,7 +5,7 @@ import { explain, reply } from '../engine/explain.js';
 import { flopSpot } from '../engine/table.js';
 import { SolverClient } from '../solver/client.js';
 import { $, $$, esc, num, pct, cardHTML } from './common.js';
-import { gb, solveSeconds, solverSettings, speed, spotJob } from './setup.js';
+import { cost, findCard, gb, solverSettings, spotJob } from './setup.js';
 import { loadTable } from './table-file.js';
 import { local } from '../storage.js';
 
@@ -31,7 +31,7 @@ export function initPractice() {
   press(); ready(); saveTotals();
 }
 function ready() {
-  say('Ready', { flop: 'Press "Deal a spot". The first hand on a new flop takes a while, because your computer solves it to the river. After that you can play as many hands as you like on that flop without waiting.',
+  say('Ready', { flop: 'Press "Deal a spot". Your computer first solves the flop to the river. After that you can play as many hands as you like on that flop without waiting.',
     turn: 'Press "Deal a spot". The flop was checked by both players, and you start on the turn.', river: 'Press "Deal a spot". The flop and turn were checked by both players, and you start on the river.' }[street]);
 }
 function saveTotals() {
@@ -58,14 +58,16 @@ async function startSpot() {
 async function solve(st) {
   const deck = [...Array(52).keys()], board = Array.from({ length: 3 + STREETS.indexOf(st) }, () => deck.splice(rnd(deck.length), 1)[0]);
   spot ??= await startSpot();
+  await findCard();
   const job = ib => spotJob({ ...spot, ...SIZES[st], ...(ib && { ib }), ai: false, board: board.map(cardStr) }), set = solverSettings();
   client ??= new SolverClient();
-  let { cfg, weights } = job(), e = await client.estimate(cfg, weights), sizes = 3, first = null;
-  if (st === 'flop') for (const ib of FEWER) if (e.bytes > set.memLimit * 1e6) { ({ cfg, weights } = job(ib)); e = await client.estimate(cfg, weights); sizes--; }
-  const about = st === 'flop' ? `This takes about ${wait(Math.min(solveSeconds(e.bytes, TARGET, speed(), sizes), SECONDS.flop))} and ${gb(e.bytes)} of memory. Then you can play many hands on this flop without waiting.` : 'This takes a few seconds.';
+  let one = job(), sizes = 3, e = cost(one, sizes, TARGET), first = null;
+  if (st === 'flop') for (const ib of FEWER) if (e.bytes > set.memLimit * 1e6) e = cost(one = job(ib), --sizes, TARGET);
+  const { cfg, weights } = one;
+  const about = st === 'flop' ? `This takes about ${wait(Math.min(e.seconds, SECONDS.flop))} and ${gb(e.bytes)} of memory. Then you can play many hands on this flop without waiting.` : 'This takes a few seconds.';
   $('#prBoard').innerHTML = board.map(c => cardHTML(cardStr(c), 'lg')).join('');
   say(`Solving this ${st}…`, `${about}</p><div class="prog" style="margin:12px 0 8px"><span id="prProg"></span></div><p class="mute small" id="prStatus">Getting ready…`);
-  await client.solve(cfg, weights, { threads: set.threads, memLimit: set.memLimit, maxSeconds: SECONDS[st], target: TARGET, maxIters: 3000 }, p => {
+  await client.solve(cfg, weights, { ...set, maxSeconds: SECONDS[st], target: TARGET, maxIters: 3000 }, p => {
     if (!$('#prProg') || p.phase !== 'solve') return;
     if (Number.isFinite(p.expl)) { first ??= Math.max(p.expl, TARGET * 2); $('#prProg').style.width = 100 * Math.min(1, Math.max(0, Math.log(first / p.expl) / Math.log(first / TARGET), p.elapsed / SECONDS[st])) + '%'; }
     $('#prStatus').textContent = `${Number.isFinite(p.expl) ? `${p.expl.toFixed(1)}% from perfect · ` : ''}${p.elapsed.toFixed(0)} s`;
