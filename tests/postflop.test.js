@@ -72,7 +72,7 @@ test('the memory estimate matches the real tree', () => {
 test('exact equity: the nuts on the river wins every time', () => {
   const board = parseCards('AsKsQsJs2d');
   const s = new Solver({ root: null, pot: 1 }, makeHands(board, [parseRange('Ts9s'), parseRange('AA, KK, 22')]));
-  const eq = s.equity(board, 0, s.H[1].w);
+  const eq = s.equity(board, 0, s.H.map(h => h.w));
   for (let h = 0; h < s.H[0].n; h++) close(eq[h], 1, 1e-9, 'royal flush');
 });
 

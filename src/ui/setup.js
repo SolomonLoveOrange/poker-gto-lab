@@ -18,12 +18,20 @@ export const RAISES = { none: { rs: '', mr: 0 }, flop: { rs: '60 / / ', mr: 1 } 
 export const BET_SIZES = [33, 50, 75, 100, 125, 150];
 const ALL = BET_SIZES.join(', ');
 // Someone who only called before the flop rarely bets first, so that player gets one size for it. This saves a quarter of the memory or more.
-export function flopSizes(pot, sizes) { const l = sizes.join(', '); return { ob: `${pot.raiser === 0 ? l : sizes[0]} / 75 / 75`, ib: `${l} / 75 / 75`, ...RAISES.flop, ai: false }; }
+// Three players: only the last raiser gets all of them. That takes far more memory, so it can also be done `light`:
+//   1 = without bets on the river until it is dealt. The turn then also has a bet of 260%, as much as 75% on the turn and again on the river.
+//       Without it, strong hands could not win enough later, and would raise too early.
+//   2 = without bets on the river, and without raises on the flop
+export function flopSizes(pot, sizes, light = 0) {
+  const l = sizes.join(', '); if (!pot.ranges) return { ob: `${pot.raiser === 0 ? l : sizes[0]} / 75 / 75`, ib: `${l} / 75 / 75`, ...RAISES.flop, ai: false };
+  return { bs: pot.ranges.map((_, p) => `${p === pot.raiser ? l : sizes[0]} / ${light === 1 ? '75, 260' : 75} / ${light ? '' : 75}`), ...(light > 1 ? RAISES.none : RAISES.flop), ai: false };
+}
 const LATER = { turn: { ob: ` / ${ALL} / 75`, ib: ` / ${ALL} / 75`, rs: '60', mr: 1, ai: false }, river: { ob: ALL, ib: ALL, rs: '60', mr: 1, ai: false } };
 
 // Your own spot works the same way: pick the sizes for the street it starts on. own: that spot, for the sizes once another card is dealt.
-export function laterSizes(street, own) {
-  const l = LATER[street]; if (!own) return l;
+// players: three on the turn is a lot of work, so without a good graphics card there are fewer sizes (see fewSizes).
+export function laterSizes(street, own, players = 2) {
+  const l = LATER[street]; if (!own) return players > 2 ? { ...l, bs: Array(players).fill(street === 'turn' && fewSizes() ? ' / 33, 75, 150 / 75' : l.ib) } : l;
   return { ob: /\d/.test(own.ob) ? l.ob : '', ib: /\d/.test(own.ib) ? l.ib : '', ...(own.mr ? { rs: l.rs, mr: l.mr } : RAISES.none), ai: !!own.ai }; // someone who may not bet or raise can't do it later either
 }
 // What is picked in the form, from a spot's sizes as text, and back. street: 0 = the spot starts on the flop, 1 = turn, 2 = river.
@@ -49,7 +57,7 @@ const listeners = [];
 // The graphics card, once it has been found and measured: { name, size, max, speed }, or null. A slow one is only used if you choose it.
 let card = null, finding = null, looked = false;
 const GOOD = 0.05, onCard = () => !!card && !!settings.card, work = () => 1.2e9 * Math.max(0.1, Math.min(1, 4 * card.speed)); // work: a slow card gets smaller pieces, so the screen stays smooth
-export const cardKnown = () => looked;
+export const cardKnown = () => looked, fewSizes = () => !(onCard() && card.speed >= 0.3);
 export const findCard = () => (finding ??= client.card().catch(() => null).then(found => {
   card = found; looked = true;
   if (card) settings = { ...DEFAULT_SET, card: +(card.speed >= GOOD), memLimit: card.speed >= 0.3 ? 4000 : DEFAULT_SET.memLimit, ...saved };
@@ -64,29 +72,32 @@ export const gb = bytes => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Ma
 // What a solve takes: { bytes, seconds }. The time is a rough guess, from a typical desktop. guess: that time before it is corrected
 // by how long the last long solve on this computer really took (see learnSpeed). sizes: how many bet sizes the flop has.
 const ROUNDS = { 1: 50, 0.5: 70, 0.3: 95, 0.1: 200 };
-const speed = () => { const s = local.get(onCard() ? 'cardSpeed' : 'solveSpeed', 1); return s > 0.05 && s < 50 ? s : 1; };
+const speedKey = (card, players) => (card ? 'cardSpeed' : 'solveSpeed') + (players > 2 ? '3' : '');
+const speed = players => { const s = local.get(speedKey(onCard(), players), 1); return s > 0.05 && s < 50 ? s : 1; };
 export function cost({ cfg, weights }, sizes = 1, target = settings.target) {
-  const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31; let bytes, guess;
-  if (onCard()) { const g = new GpuSolver(cfg, weights, card, { work: work(), limit: settings.memLimit * 1e6 }); bytes = g.bytes; guess = 0.5 + ROUNDS[target] * g.plan.numbers / 1e9 * 0.26 / card.speed * (1 + 0.1 * (sizes - 1)); }
-  else { bytes = estimate(cfg, weights).bytes; guess = (3 + ROUNDS[target] * bytes / 1e9 * 5.6 / eff) * (1 + 0.15 * (sizes - 1)); }
-  return { bytes, guess, seconds: guess * speed() };
+  const { threads } = solverSettings(), eff = threads <= 8 ? threads * 0.96 : 7.7 + (threads - 8) * 0.31, players = weights.length; let bytes, guess;
+  const three = n => ROUNDS[target] / 70 * (60 + 15 * n) * (1 + 0.15 * Math.min(2, sizes - 1)); // rounds with three players, for a tree with n billion numbers
+  if (onCard()) { const g = new GpuSolver(cfg, weights, card, { work: work(), limit: settings.memLimit * 1e6 }); const n = g.plan.numbers / 1e9; bytes = g.bytes; guess = 0.5 + (players > 2 ? three(n) * (0.06 + n) : ROUNDS[target] * n * 0.26 * (1 + 0.1 * (sizes - 1))) / card.speed; }
+  else { bytes = estimate(cfg, weights).bytes; const n = bytes / 8e9; guess = players > 2 ? 3 + three(n) * 80 * n / eff : (3 + ROUNDS[target] * bytes / 1e9 * 5.6 / eff) * (1 + 0.15 * (sizes - 1)); }
+  return { bytes, guess, players, seconds: guess * speed(players) };
 }
-export function learnSpeed({ guess }, done) { if (done.converged && done.card === onCard() && guess > (done.card ? 1.5 : 15)) local.set(done.card ? 'cardSpeed' : 'solveSpeed', done.elapsed / guess); }
+export function learnSpeed({ guess, players }, done) { if (done.converged && done.card === onCard() && guess > (done.card ? 1.5 : 15)) local.set(speedKey(done.card, players), done.elapsed / guess); }
 
 // The smallest memory limit in the menu that is enough, in MB, and choosing it
 export const memoryFor = bytes => [...$('#svMem').options].map(o => +o.value).find(mb => bytes <= mb * 1e6);
 export function setMemory(mb) { $('#svMem').value = mb; $('#svMem').dispatchEvent(new Event('change')); }
 
 // A spot as shown on the page -> what the solver needs. Throws a readable error if something is missing.
-// Ranges are text (oop, ip), or the weight of each of the 1326 combos for both players (weights).
+// Ranges are text (see texts), or the weight of each of the 1326 combos for every player (weights). Bet sizes: ob and ib, or bs with one text for each player.
+export const texts = p => p.ranges || [p.oop, p.ip];
 export function spotJob(p) {
   const cards = []; for (const c of p.board) { if (!c) break; cards.push(c); }
   if (cards.length < 3) throw new Error('Pick at least the three flop cards.');
   if (!(p.pot > 0)) throw new Error('Pot must be more than 0.');
   if (!(p.stack >= 0)) throw new Error('Stack must be 0 or more.');
   const board = parseCards(cards.join('')), bet = p.stack > 0;
-  const cfg = { board, pot: p.pot, stack: p.stack, oopBets: bet ? parseSizes(p.ob) : [], ipBets: bet ? parseSizes(p.ib) : [], raises: parseSizes(p.rs), maxRaises: p.mr, addAllIn: !!p.ai && bet, allInAt: 0.67, ...(p.start && { start: p.start }) };
-  const weights = p.weights || [parseRange(p.oop), parseRange(p.ip)];
+  const cfg = { board, pot: p.pot, stack: p.stack, bets: (p.bs || [p.ob, p.ib]).map(t => (bet ? parseSizes(t) : [])), raises: parseSizes(p.rs), maxRaises: p.mr, addAllIn: !!p.ai && bet, allInAt: 0.67, ...(p.start && { start: p.start }) };
+  const weights = p.weights || texts(p).map(parseRange);
   if (weights.some(w => !removeDead(w, board).some(x => x > 0))) throw new Error('Each range needs at least one hand that fits this board.');
   return { cfg, weights };
 }

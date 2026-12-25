@@ -2,6 +2,21 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.16.0] - 2026-12-25
+
+### Added
+- **Hands with three players go on after the flop.** Until now they stopped there. Deal the flop, turn and river as usual: every player's strategy, EV and equity is there at each step, with the bet size box, your own two cards and the Random button. The panel on the right shows what both opponents can have.
+  - When somebody folds, the hand goes on with the two who are left.
+  - On an RTX 5060 Ti, a flop takes 11 to 45 seconds with one bet size and 16 to 63 seconds with two, and up to 3.8 GB of memory. Without a graphics card it takes about 75 seconds, with one size and no raises.
+- **"Also plan bets on the river"**, a button for flops with three players. It starts off unless your computer can do it within a minute, because in most pots it is four to five times slower and needs 7 GB or more. On two flops it moved a player's EV by up to 0.29 bb.
+
+Pots with three players are less certain than pots with two. The [write-up](docs/how-it-works.md#three-players-after-the-flop) says why, and how large the errors are.
+
+### Fixed
+- An EV of zero was sometimes shown as −0.00.
+
+Ten new tests (92 in total). Pots with two players give the same answers as before.
+
 ## [3.15.0] - 2026-12-25
 
 ### Added

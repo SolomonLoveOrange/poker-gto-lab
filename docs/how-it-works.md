@@ -5,6 +5,7 @@ This page explains the maths and the engineering behind each tool. Everything ru
 - [Poker basics](#poker-basics)
 - [One hand, from the first decision to the river](#one-hand-from-the-first-decision-to-the-river)
 - [The postflop solver](#the-postflop-solver)
+- [Three players after the flop](#three-players-after-the-flop)
 - [Solving on the graphics card](#solving-on-the-graphics-card)
 - [Solving on several threads](#solving-on-several-threads)
 - [Practice](#practice)
@@ -32,9 +33,9 @@ This page explains the maths and the engineering behind each tool. Everything ru
 The Solver page is one hand. The page keeps a list of everything that happened (an action, a flop, a card), and going back means dropping the end of that list. Where the answers come from changes on the way:
 
 1. **Before the flop** every decision is looked up in the [preflop table](#the-preflop-table).
-2. **When two players see the flop**, the page takes both ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out.
+2. **When two or three players see the flop**, the page takes their ranges as they are at that point, the pot with dead money, and the stacks behind. Hands that get there less than 1% of the time are left out. With three players, less than 5%: see [three players](#three-players-after-the-flop).
 3. **When you deal the flop**, the [postflop solver](#the-postflop-solver) solves it to the river, for every turn and river card at once. Every decision on the flop is then looked up in the solved tree.
-4. **When you deal the turn or the river**, that street is solved again with more bet sizes, using the hands both players still have at that point. This takes a few seconds at most. Going back keeps the solved flop, turn and river, so nothing is solved twice.
+4. **When you deal the turn or the river**, that street is solved again with more bet sizes, using the hands everyone still has at that point. Somebody who has folded is left out. This takes a few seconds at most, or longer while three players are in. Going back keeps the solved flop, turn and river, so nothing is solved twice.
 
 **Playing a hand both ways.** Many hands are played in two or more ways. Pick your two cards on the Solver page, or click a hand in the grid and then its suits. The page tells you which case you are in:
 
@@ -140,6 +141,47 @@ Newer recipes were tried on real flops, and the usual settings stayed:
 | PDCFR+ (2024) and [APDCFR+](https://arxiv.org/abs/2503.12770) (2025) | More rounds than DCFR: 104 to 172 instead of 80 to 104 |
 | γ that changes during the solve | No better, and slower to reach 0.3% |
 
+## Three players after the flop
+
+[`src/engine/threeway.js`](../src/engine/threeway.js)
+
+About 5% of all hands reach a flop with three players. The most common ones are the cutoff, button and big blind, and the button and both blinds. They are solved with the same method, on the card or on the processor. Four things are different.
+
+**1. Counting pairs of hands.** Against two opponents, my hand meets a *pair* of hands, one from each, and no two of the six cards can be the same. Going through all pairs would take about a hundred times as long. So they are counted with sums:
+
+> pairs = (hands of the first) × (hands of the second) − (pairs that need the same card)
+
+The first two leave out my own cards exactly. The last is exact in total. How many of those pairs my own cards already rule out is an estimate. Compared with a full count of every pair on real rivers, a hand's equity was off by 0.02 to 0.6 points on average. That is up to 0.1 bb in a pot of 17 to 19 bb.
+
+A tie between two players is worth half the pot, and a tie between three a third. The running sum over the sorted hands handles both.
+
+**2. What "accurate" means.** With two players, the strategies get closer and closer to a perfect equilibrium, and an equilibrium strategy can't lose, whatever the other player does. With three or more players there is no such promise, for this solver or any other: there can be several equilibria, and two opponents can hurt you together. The page therefore measures what it can: how much each player could still win by changing only their own strategy, averaged over the three. It stops at the same limit, 0.5% of the pot. So nobody can gain much by playing differently, but it is a weaker promise than with two players.
+
+**3. A lighter flop.** A third player makes the tree much bigger. Bets on the river take most of it, so the page leaves them out of the flop solve at first. They are there when the river is dealt and solved again. The button **Also plan bets on the river** puts them back. The cutoff, button and big blind with one bet size (33%), on an RTX 5060 Ti:
+
+| Flop | River bets | BB / CO / BTN win on average | CO bets | BTN bets | Time and memory |
+|---|---|---|---|---|---|
+| K♥7♥2♣ | left out | 1.71 / 3.40 / 2.90 bb | 38% | 38% | 27 s, 2.8 GB |
+| K♥7♥2♣ | planned | 1.64 / 3.39 / 2.97 bb | 39% | 38% | 123 s, 6.7 GB |
+| 9♠8♠5♦ | left out | 2.19 / 3.06 / 2.75 bb | 37% | 41% | 24 s, 2.8 GB |
+| 9♠8♠5♦ | planned | 1.90 / 3.06 / 3.04 bb | 32% | 52% | 103 s, 7.2 GB |
+
+How often a player bets is after checks. On the first flop the two agree well. On the second, where many hands still improve, the button wins 0.29 bb less and bets 11 points less often.
+
+If the river bets were just removed, strong hands could not win much later, so they would raise too early and be missing on the turn. That is why the turn gets one more bet in this lighter solve: 260% of the pot, which is as much as 75% on the turn and 75% again on the river. This matters a lot for the rest of the hand. The table shows what each player wins on the turn, after the cutoff bets 33%, both others call, and the turn is solved again:
+
+| Flop solve | K♥7♥2♣ 5♠: BB / CO / BTN | 9♠8♠5♦ K♥: BB / CO / BTN |
+|---|---|---|
+| River bets planned | 4.45 / 6.19 / 5.34 bb | 3.08 / 8.26 / 4.58 bb |
+| Left out, with the big turn bet | 4.33 / 6.27 / 5.40 bb | 2.80 / 8.79 / 4.36 bb |
+| Left out, without it | 4.36 / 7.66 / 3.99 bb | 2.57 / 11.63 / 1.73 bb |
+
+Raises stay on. Without them the cutoff bets 70% of the time on K♥7♦2♣ instead of about 35%. Only a computer with little memory or no graphics card leaves them out. Then the page says so, and its answers for that flop are rough. Only the last raiser gets every bet size that you choose. The two callers get the smallest one.
+
+**4. When somebody folds.** On the same street, the solve goes on with the two who are left. From the next card on, or once you type a bet size, it is an ordinary solve for two players, with the folded chips in the pot. The cards of the player who folded are then forgotten, as with everyone who folded before the flop.
+
+Everything else works as with two players: the turn and river with six sizes, a box for any size, and an answer for your own two cards. While three players are in, the turn takes about 5 to 17 seconds on that card. Without a good graphics card it has three sizes (33, 75 and 150%) to save time. Everyone has the same stack in these hands, so there are no side pots.
+
 ## Solving on the graphics card
 
 [`src/solver/gpu.js`](../src/solver/gpu.js) · [`src/solver/shaders.js`](../src/solver/shaders.js) · [`src/engine/suits.js`](../src/engine/suits.js)
@@ -178,6 +220,7 @@ Tests on GitHub have no graphics card, so this was checked by hand in Chrome on 
 - The strategy found by the card was copied into the processor's tree, with every suit filled in, and the processor measured how far it is from perfect. On seven boards, with and without suits that play the same, both gave the same accuracy to within 0.0001% of the pot after 40 rounds.
 - 16-bit and 32-bit numbers were equally exact in lines that are often played and in lines that almost never are.
 - In the pot above, the big blind's EV is 2.25 bb on the card and on the processor.
+- With three players, the same copy was made on five river, turn and flop spots. Both gave the same accuracy and the same value for every hand, to four decimals.
 - Chrome's graphics process was crashed on purpose in the middle of a solve. The processor finished it.
 
 ## Solving on several threads

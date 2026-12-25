@@ -97,13 +97,13 @@ export function rangesAt(x) {
   for (let c = x, n = x.parent; n; c = n, n = n.parent) { const a = n.children.indexOf(c.as ?? c); for (let h = 0; h < N; h++) r[n.player][h] *= chance(n, a, h); }
   return r;
 }
-// Two players see the flop: the pot, the money behind and both ranges as text, ready for the postflop solver. Hands that get
-// there less than 1% of the time are left out.
-// seats and names: the player who acts first after the flop, then the other one. raiser: which of them raised last (0 or 1).
-// level: 1 = single-raised, 2 = 3-bet, 3 = 4-bet pot.
+// Two or three players see the flop: the pot, the money behind and every range as text, ready for the postflop solver. Hands that get
+// there less than 1% of the time are left out, or less than 5% with three players, where every hand costs much more time.
+// seats and names: the players in the order they act after the flop. raiser: which of them raised last (0 = the first one).
+// level: 1 = single-raised, 2 = 3-bet, 3 = 4-bet pot. The ranges are oop and ip for two players, and a list (ranges) for three.
 export function flopSpot(e) {
-  const ip = POST[e.alive[1]] > POST[e.alive[0]] ? 1 : 0, seats = [e.alive[1 - ip], e.alive[ip]], r = rangesAt(e);
-  const range = p => rangeToText(r[p].map(w => (w < 0.01 ? 0 : +w.toFixed(2))));
+  const seats = [...e.alive].sort((a, b) => POST[a] - POST[b]), r = rangesAt(e), least = seats.length > 2 ? 0.05 : 0.01;
+  const texts = seats.map(p => rangeToText(r[p].map(w => (w < least ? 0 : +w.toFixed(2)))));
   let c = e, n = e.parent; while (n.actions[n.children.indexOf(c)].kind !== 'raise') { c = n; n = n.parent; }
-  return { level: e.level, raiser: seats.indexOf(n.player), pot: +e.pot.toFixed(2), stack: +(STACK - e.c[seats[0]]).toFixed(2), oop: range(seats[0]), ip: range(seats[1]), seats, names: seats.map(p => SEATS[p]) };
+  return { level: e.level, raiser: seats.indexOf(n.player), pot: +e.pot.toFixed(2), stack: +(STACK - e.c[seats[0]]).toFixed(2), ...(seats.length > 2 ? { ranges: texts } : { oop: texts[0], ip: texts[1] }), seats, names: seats.map(p => SEATS[p]) };
 }

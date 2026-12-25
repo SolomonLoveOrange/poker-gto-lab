@@ -5,7 +5,7 @@ export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const pct = (x, d = 1) => (Number.isFinite(x) ? (x * 100).toFixed(d) + '%' : '–');
-export const num = (x, d = 2) => (Number.isFinite(x) ? (x < 0 ? '−' : '') + Math.abs(x).toFixed(d) : '–');
+export const num = (x, d = 2) => (Number.isFinite(x) ? (Math.round(x * 10 ** d) < 0 ? '−' : '') + Math.abs(x).toFixed(d) : '–'); // no "−0.00"
 // The numbers 1 to 100 shared out over the actions by how often each is taken: [first, last] for each action, or null if it gets none
 export function shareNumbers(often) {
   const all = often.reduce((s, x) => s + x, 0); let sum = 0, last = 0;
