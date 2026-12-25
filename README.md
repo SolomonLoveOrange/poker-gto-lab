@@ -30,7 +30,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 | ⚡ **Solves on your graphics card** | A flop takes seconds with WebGPU. Without a fast graphics card, the same solve runs on all your CPU cores. You choose the accuracy, time limit and memory limit. |
 | ♠️ **Push/fold + ICM** | Which hands go all-in from each seat with a short stack, and which hands call, in chip EV or with ICM for bubbles, final tables and Sit & Gos. |
 | 📊 **Equity calculator** | How often a hand or range wins against another, preflop or on any board. Click the cards and the numbers follow. Results on a board are exact. |
-| 🎮 **Practice** | Play hands from the flop, turn or river against the solver. After each decision you see what it cost and why, in plain words. |
+| 🎮 **Practice** | Play hands from the flop, turn or river against the solver. You can choose at once, while the answer is worked out in the background. After each decision you see what it cost and why, in plain words. |
 | 🧠 **Trainer** | Quick drills for opens, shoves, calls and ICM spots, with a streak counter and a list of your mistakes. |
 | 📝 **Hand review** | Import PokerStars or GGPoker hand histories, find leaks, replay hands and send any street to the solver. |
 | 💾 **Saved spots** | Save solved spots and your own opening charts. They stay in your browser. |
@@ -118,6 +118,7 @@ poker-gto-lab/
 │   │   ├── postflop.js     #   game tree + Discounted CFR solver
 │   │   ├── threeway.js     #   counting hands and showdowns with three players
 │   │   ├── suits.js        #   cards that play the same, because only the suit differs
+│   │   ├── practice.js     #   the first question of a practice hand, before the solve
 │   │   ├── explain.js      #   why a decision is right or wrong, in plain words
 │   │   ├── table.js        #   six-handed preflop table: rules and stored ranges
 │   │   ├── table-solver.js #   solves that table, or the part after a raise of another size
@@ -144,7 +145,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 92 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 95 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -160,6 +161,7 @@ Runs 92 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - the equity of a range against a range matches a full count of every hand and card;
 - the Random button picks each action as often as the solver plays it, and a clear choice needs no roll;
 - a hand the solver would never have still gets a good answer, and the other player's value stays the same;
+- the first question in Practice, shown before the solve, is the same one that the solver has at that point, and the other player gets a hand that fits what they did;
 - the explanations in Practice name an action that really is best, with the right numbers;
 - the page loads nothing from other servers, and its code only uses elements that exist;
 - 10 bb push/fold gives the known equilibrium (58.3% shove, 37.5% call), and the other seats agree with a slower solver without their limits;

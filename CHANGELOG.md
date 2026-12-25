@@ -2,6 +2,24 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.17.0] - 2026-12-25
+
+### Changed
+- **Practice shows the question at once.** Your cards and all your options are there as soon as you press "Deal a spot", and the answer is worked out while you think. If you choose before it is ready, your choice is kept, and the result appears by itself. Time until you can choose:
+
+  | Start on | Before, without a graphics card | Before, on an RTX 5060 Ti | Now |
+  |---|---|---|---|
+  | Flop | 49 to 80 s | 2.4 s | 0.01 s |
+  | Turn | 5 s | 0.7 s | 0.01 s |
+  | River | 0.3 to 0.7 s | 0.2 to 0.8 s | 0.01 s |
+
+- "Deal a spot" also works while a spot is still being solved. The old solve is given up, and you get new cards.
+- **The Trainer prepares the next question while you read the last answer**, so a new push/fold or ICM question takes 1 ms instead of about 100.
+
+If the other player acts before your first question, that action is now drawn from averages over random boards, because the solver's own answer isn't there yet. The [write-up](docs/how-it-works.md#practice) has the numbers.
+
+Three new tests (95 in total).
+
 ## [3.16.0] - 2026-12-25
 
 ### Added

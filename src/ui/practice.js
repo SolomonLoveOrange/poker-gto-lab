@@ -1,11 +1,13 @@
 // Practice: play hands against the solver from the flop, turn or river. After each decision you see what it cost and why.
-// The spot is solved once. Then any number of hands can be played on the same cards, and each step only looks up the result.
-import { COMBOS, CATEGORY, categoryOf, cardStr, evalHand } from '../engine/poker.js';
+// The first question is there at once, and the spot is solved while you think. After that, any number of hands can be played on the
+// same cards, and each step only looks up the result.
+import { COMBOS, COMBO_INDEX, CATEGORY, categoryOf, cardStr, evalHand } from '../engine/poker.js';
 import { explain, reply } from '../engine/explain.js';
+import { drawHand, firstQuestion, rangeAfter } from '../engine/practice.js';
 import { flopSpot } from '../engine/table.js';
 import { SolverClient } from '../solver/client.js';
 import { $, $$, esc, num, pct, cardHTML } from './common.js';
-import { cost, findCard, gb, solverSettings, spotJob } from './setup.js';
+import { cost, findCard, solverSettings, spotJob } from './setup.js';
 import { loadTable } from './table-file.js';
 import { local } from '../storage.js';
 
@@ -18,21 +20,22 @@ const SIZES = {
 };
 const FEWER = ['33, 75 / 75 / 75', '33 / 75 / 75'];                               // on the flop, for a small memory limit
 const TARGET = 1, SECONDS = { flop: 150, turn: 60, river: 20 };                  // % of the pot away from perfect; the longest wait
-let client = null, spot = null, G = null, busy = false;
-let street = local.get('practiceStreet', 'river'), solved = null;                // solved: { street, board, weights }
+let client = null, spot = null, G = null, S = null;                              // G: the hand. S: its spot, see newSpot
+let street = local.get('practiceStreet', 'river');
 const totals = local.get('practice', { n: 0, loss: 0 });
 
 export function initPractice() {
   const buttons = $$('#v-practice .seg button'), press = () => buttons.forEach(x => x.setAttribute('aria-pressed', x.dataset.street === street));
   if (!SIZES[street]) street = 'river';
-  buttons.forEach(b => b.onclick = () => { street = b.dataset.street; local.set('practiceStreet', street); press(); if (!busy && !G) ready(); });
+  buttons.forEach(b => b.onclick = () => { street = b.dataset.street; local.set('practiceStreet', street); press(); if (!G) ready(); });
   $('#prDeal').onclick = () => deal(true);
   $('#prReset').onclick = () => { totals.n = 0; totals.loss = 0; saveTotals(); };
   press(); ready(); saveTotals();
+  const open = () => { if (location.hash === '#practice') { startSpot().catch(() => {}); findCard(); } };  // so that the first question doesn't have to wait for this
+  addEventListener('hashchange', open); open();
 }
 function ready() {
-  say('Ready', { flop: 'Press "Deal a spot". Your computer first solves the flop to the river. After that you can play as many hands as you like on that flop without waiting.',
-    turn: 'Press "Deal a spot". The flop was checked by both players, and you start on the turn.', river: 'Press "Deal a spot". The flop and turn were checked by both players, and you start on the river.' }[street]);
+  say('Ready', `Press "Deal a spot". ${{ flop: 'You start on the flop.', turn: 'The flop was checked by both players, and you start on the turn.', river: 'The flop and turn were checked by both players, and you start on the river.' }[street]} You can choose at once. The computer works out the answer while you think.`);
 }
 function saveTotals() {
   local.set('practice', totals);
@@ -40,55 +43,76 @@ function saveTotals() {
   $('#prAvg').textContent = totals.n ? (totals.loss / totals.n).toFixed(2) : '–';
 }
 const rnd = n => Math.floor(Math.random() * n);
-function sample(weights, dead) {
-  let tot = 0; const ok = [];
-  for (let i = 0; i < 1326; i++) { const [a, b] = COMBOS[i]; if (weights[i] > 0 && !dead.includes(a) && !dead.includes(b)) { ok.push(i); tot += weights[i]; } }
-  let x = Math.random() * tot;
-  for (const i of ok) { x -= weights[i]; if (x <= 0) return COMBOS[i]; }
-  return COMBOS[ok[ok.length - 1]];
-}
 const holds = (combo, cards) => { const s = combo.match(/../g); return s.includes(cardStr(cards[0])) && s.includes(cardStr(cards[1])); };
 
 // The hand everybody knows best: the button raises, the big blind calls. The ranges are the ones on the Solver page.
 async function startSpot() {
   let n = await loadTable().then(t => t.root);
   for (const kind of ['fold', 'fold', 'fold', 'raise', 'fold', 'call']) n = n.children[n.actions.findIndex(a => a.kind === kind)];
-  return flopSpot(n);
+  return (spot ??= flopSpot(n));
 }
-async function solve(st) {
+// New cards: { street, board, cfg, weights, seconds (a guess of the time), ready, done (a promise), part (0 to 1), elapsed }
+async function newSpot(st) {
   const deck = [...Array(52).keys()], board = Array.from({ length: 3 + STREETS.indexOf(st) }, () => deck.splice(rnd(deck.length), 1)[0]);
-  spot ??= await startSpot();
-  await findCard();
-  const job = ib => spotJob({ ...spot, ...SIZES[st], ...(ib && { ib }), ai: false, board: board.map(cardStr) }), set = solverSettings();
-  client ??= new SolverClient();
-  let one = job(), sizes = 3, e = cost(one, sizes, TARGET), first = null;
-  if (st === 'flop') for (const ib of FEWER) if (e.bytes > set.memLimit * 1e6) e = cost(one = job(ib), --sizes, TARGET);
-  const { cfg, weights } = one;
-  const about = st === 'flop' ? `This takes about ${wait(Math.min(e.seconds, SECONDS.flop))} and ${gb(e.bytes)} of memory. Then you can play many hands on this flop without waiting.` : 'This takes a few seconds.';
-  $('#prBoard').innerHTML = board.map(c => cardHTML(cardStr(c), 'lg')).join('');
-  say(`Solving this ${st}…`, `${about}</p><div class="prog" style="margin:12px 0 8px"><span id="prProg"></span></div><p class="mute small" id="prStatus">Getting ready…`);
-  await client.solve(cfg, weights, { ...set, maxSeconds: SECONDS[st], target: TARGET, maxIters: 3000 }, p => {
-    if (!$('#prProg') || p.phase !== 'solve') return;
-    if (Number.isFinite(p.expl)) { first ??= Math.max(p.expl, TARGET * 2); $('#prProg').style.width = 100 * Math.min(1, Math.max(0, Math.log(first / p.expl) / Math.log(first / TARGET), p.elapsed / SECONDS[st])) + '%'; }
-    $('#prStatus').textContent = `${Number.isFinite(p.expl) ? `${p.expl.toFixed(1)}% from perfect · ` : ''}${p.elapsed.toFixed(0)} s`;
-  });
-  solved = { street: st, board, weights };
+  await Promise.all([startSpot(), findCard()]);
+  const job = ib => spotJob({ ...spot, ...SIZES[st], ...(ib && { ib }), ai: false, board: board.map(cardStr) }), limit = solverSettings().memLimit * 1e6;
+  let one = job(), sizes = 3, e = cost(one, sizes, TARGET);
+  if (st === 'flop') for (const ib of FEWER) if (e.bytes > limit) e = cost(one = job(ib), --sizes, TARGET);
+  return { street: st, board, ...one, seconds: Math.min(e.seconds, SECONDS[st]), ready: false, part: 0, elapsed: 0 };
+}
+// Solves a spot in the background
+function solve(s) {
+  client ??= new SolverClient(); let first = null;
+  s.done = client.solve(s.cfg, s.weights, { ...solverSettings(), maxSeconds: SECONDS[s.street], target: TARGET, maxIters: 3000 }, p => {
+    if (p.phase !== 'solve') return;
+    s.elapsed = p.elapsed;
+    if (Number.isFinite(p.expl)) { first ??= Math.max(p.expl, TARGET * 2); s.part = Math.min(1, Math.max(0, Math.log(first / p.expl) / Math.log(first / TARGET), p.elapsed / SECONDS[s.street])); }
+    progress(s);
+  }).then(() => { s.ready = true; progress(s); });
+  s.done.catch(e => { if (S === s) failed(e); });
+}
+// Gives up a solve that nobody needs any more. The card stops at once. The processor would first finish its round, so its threads are ended.
+function drop(s) {
+  if (!s || s.ready) return;
+  if (solverSettings().card) client?.stop(); else { client?.dispose(); client = null; }
 }
 const wait = s => (s < 90 ? `${Math.max(5, Math.round(s / 5) * 5)} seconds` : `${Math.round(s / 60)} minutes`);
+// How far the solve is, under the question. A short solve is over before anyone needs to know about it.
+function progress(s) {
+  const el = $('#prWork'); if (!el || S !== s || !G) return;
+  if (s.ready) { el.innerHTML = el.innerHTML && !G.early ? '<p class="mute small">The answer is ready.</p>' : ''; return; }
+  if (!G.early && s.elapsed < 0.6 && s.seconds < 3) return;
+  if (!$('#prProg')) el.innerHTML = '<div class="prog" style="margin:12px 0 8px"><span id="prProg"></span></div><p class="mute small" id="prStatus"></p>';
+  $('#prProg').style.width = 100 * s.part + '%';
+  $('#prStatus').textContent = `${G.early ? '' : 'The computer is working out the answer. You can already choose. '}${s.elapsed.toFixed(0)} s${s.elapsed < s.seconds && s.seconds > 5 ? ` of about ${wait(s.seconds)}` : ''}`;
+}
+function failed(e) { S = null; say('Something went wrong', esc(e.message)); choices('<button type="button" class="primary" data-go="new">Deal a new spot</button>'); }
 
 // fresh: new cards on the table. Otherwise another hand on the same cards.
 async function deal(fresh) {
-  if (busy) return;
-  busy = true; G = null; $('#prDeal').disabled = true; $('#prLog').innerHTML = ''; choices('');
+  const g = G = { path: [], put: [0, 0], did: ['', ''], loss: 0, decisions: 0 };
+  $('#prLog').innerHTML = ''; choices('');
   for (const id of ['#prInfo', '#prVillain', '#prPot', '#prHero']) $(id).innerHTML = '';
   try {
-    if (fresh || !solved) { solved = null; await solve(street); }
-    const { board, weights: w } = solved, seat = $('#prSeat').value === 'r' ? rnd(2) : +$('#prSeat').value;
-    const hero = sample(w[seat], board), villain = sample(w[1 - seat], [...board, ...hero]);
-    G = { street: solved.street, board, seat, hero, villain, path: [], pot: spot.pot, put: [0, 0], did: ['', ''], loss: 0, decisions: 0 };
-    await step(G);
-  } catch (e) { solved = null; say('Something went wrong', esc(e.message)); choices('<button type="button" class="primary" data-go="new">Try again</button>'); }
-  finally { busy = false; $('#prDeal').disabled = false; }
+    if (fresh || !S) { drop(S); S = null; say('Dealing…', ''); const s = await newSpot(street); if (G !== g) return; S = s; }
+    const { board, weights: w } = S, seat = $('#prSeat').value === 'r' ? rnd(2) : +$('#prSeat').value, hero = drawHand(w[seat], board);
+    Object.assign(g, { street: S.street, board, seat, hero, pot: spot.pot });
+    if (S.ready) { g.villain = drawHand(w[1 - seat], [...board, ...hero]); await step(g); } else { solve(S); ask(g, S); }
+  } catch (e) { if (G === g) failed(e); }
+}
+// The first question of a spot that is not solved yet. What happened before it is already decided, so the other player gets their cards
+// after the solve: a hand that plays like this.
+function ask(g, s) {
+  const q = firstQuestion(s.cfg, g.seat, g.hero);
+  q.steps.forEach((x, i) => (x.card == null ? took(g, x.player, x.label, q.path[i].a) : dealt(g, x.board, x.card)));
+  g.pot = q.pot; g.put = q.contrib;
+  decide(g, q, async () => {
+    await s.done; if (G !== g) return null;
+    const range = await rangeAfter(q, g.seat, s.weights[1 - g.seat], path => client.report(path)), r = await client.report(q.path, 'br'), dead = [...r.board, ...g.hero];
+    g.villain = drawHand(range, dead) || drawHand(s.weights[1 - g.seat], dead);
+    return r;
+  });
+  progress(s);
 }
 
 // ---------------- what is on the table ----------------
@@ -100,7 +124,7 @@ function drawTable(reveal = false) {
   $('#prPot').textContent = `Pot ${num(G.pot, 1)} bb · ${num(spot.stack - Math.max(...G.put), 1)} bb behind`;
   $('#prHero').innerHTML = who('You') + G.hero.map(c => cardHTML(cardStr(c), 'lg')).join('') + tag(G.seat);
 }
-function say(title, html, cls = '') { $('#prFb').className = 'fb ' + cls; $('#prFb').innerHTML = `<h3>${esc(title)}</h3><p>${html}</p>`; }
+function say(title, html, cls = '') { $('#prFb').className = 'fb ' + cls; $('#prFb').innerHTML = `<h3>${esc(title)}</h3><p>${html}</p><div id="prWork"></div>`; }
 function choices(html) {
   $('#prChoices').innerHTML = html;
   $$('#prChoices [data-go]').forEach(b => b.onclick = () => deal(b.dataset.go === 'new'));
@@ -114,44 +138,55 @@ async function step(g) {
     const r = await client.report(g.path, 'br'); if (G !== g) return;
     g.pot = r.pot; g.put = r.contrib;
     if (r.type === 'chance') {
-      const dead = [...r.board, ...g.hero, ...g.villain], cards = r.cards.filter(c => !dead.includes(c)), c = cards[rnd(cards.length)];
-      g.path.push({ c }); g.board = [...r.board, c]; if (!r.allin) g.did = ['', ''];
-      log(`${r.board.length === 3 ? 'Turn' : 'River'}: <b>${cardStr(c)}</b>`); drawTable(); continue;
+      const dead = [...r.board, ...g.hero, ...g.villain], cards = r.cards.filter(c => !dead.includes(c));
+      dealt(g, r.board, cards[rnd(cards.length)], r.allin); drawTable(); continue;
     }
     if (r.type === 'fold' || r.type === 'show') return finish(g, r);
-    const mine = r.player === g.seat, row = r.hands.find(h => holds(h.combo, mine ? g.hero : g.villain));
-    if (!row) throw new Error('That hand was not found in the solution.');
-    if (mine && r.actions.length > 1) return decide(g, r, row);
-    let a = 0, x = Math.random(); for (; a < row.strat.length - 1; a++) { x -= row.strat[a]; if (x <= 0) break; }
-    take(g, r, a); log(mine ? `You: ${esc(r.actions[a].label)} <span class="mute">· the big blind always checks the flop first here</span>` : `${NAMES[r.player]}: ${esc(r.actions[a].label)}`, mine);
+    const mine = r.player === g.seat;
+    if (mine && r.actions.length > 1) return decide(g, r, async () => r);
+    const { strat } = rowOf(r, mine ? g.hero : g.villain);
+    let a = 0, x = Math.random(); for (; a < strat.length - 1; a++) { x -= strat[a]; if (x <= 0) break; }
+    took(g, r.player, r.actions[a].label, a);
   }
 }
-function take(g, r, a) { g.path.push({ a }); g.did[r.player] = r.actions[a].label; g.last = r.player; }
+function rowOf(r, cards) { const row = r.hands.find(h => holds(h.combo, cards)); if (!row) throw new Error('That hand was not found in the solution.'); return row; }
+function take(g, player, label, a) { g.path.push({ a }); g.did[player] = label; g.last = player; }
+// An action that is not a choice of yours, and a new card: on the table and in the list
+function took(g, player, label, a) {
+  take(g, player, label, a); const mine = player === g.seat;
+  log(mine ? `You: ${esc(label)} <span class="mute">· the big blind always checks the flop first here</span>` : `${NAMES[player]}: ${esc(label)}`, mine);
+}
+function dealt(g, before, card, allin) {
+  g.path.push({ c: card }); g.board = [...before, card]; if (!allin) g.did = ['', ''];
+  log(`${before.length === 3 ? 'Turn' : 'River'}: <b>${cardStr(card)}</b>`);
+}
 
 // What the other player does after each action that is not the end of the betting, for the explanation. It is worked out while you think.
 async function ahead(g, r) {
   const next = await Promise.all(r.actions.map((a, i) => (a.ends || a.kind === 'fold' || a.kind === 'call' ? null : client.report([...g.path, { a: i }]))));
   const theirs = next.find(x => x?.type === 'player'); if (!theirs) return r.actions.map(() => null);
   const only = new Float64Array(1326), other = new Float64Array(1326), at = new Map(COMBOS.map(([a, b], i) => [cardStr(a) + cardStr(b), i]));
-  only[COMBOS.findIndex(c => g.hero.includes(c[0]) && g.hero.includes(c[1]))] = 1; for (const h of theirs.hands) other[at.get(h.combo)] = h.weight;
+  only[COMBO_INDEX[g.hero[0] * 52 + g.hero[1]]] = 1; for (const h of theirs.hands) other[at.get(h.combo)] = h.weight;
   const eq = await client.equity(r.board, [only, other]), wins = new Map(eq[1].map(h => [h.combo, h.eq])), hand = g.hero.map(cardStr);
   return next.map(x => (x?.type === 'player' ? reply(x, hand, wins) : null));
 }
-function decide(g, r, row) {
-  const other = 1 - g.seat, call = r.contrib[other] - r.contrib[g.seat], next = ahead(g, r); next.catch(() => {});  // an error is shown once an action is chosen
+// Asks for your choice. q: the decision, from the tree or from a report. get: gives the solver's report on it, after the solve if need be.
+function decide(g, q, get) {
+  const other = 1 - g.seat, call = q.contrib[other] - q.contrib[g.seat], answer = get().then(async r => r && { r, row: rowOf(r, g.hero), after: await ahead(g, r) }); answer.catch(() => {});  // an error is shown once an action is chosen
   drawTable();
   say('Your move', call > 0 ? `${NAMES[other]}: ${esc(g.did[other])}. A call costs ${num(call)} bb.` : g.did[other] ? `${NAMES[other]} checked.` : 'You act first.');
-  choices(r.actions.map((a, i) => `<button type="button" class="${a.kind === 'fold' ? 'f' : a.kind === 'check' || a.kind === 'call' ? 'c' : 'a'}" data-a="${i}">${esc(a.label)}${a.kind === 'bet' ? `<small>${pct(a.amt / r.pot, 0)} of the pot</small>` : ''}</button>`).join(''));
+  choices(q.actions.map((a, i) => `<button type="button" class="${a.kind === 'fold' ? 'f' : a.kind === 'check' || a.kind === 'call' ? 'c' : 'a'}" data-a="${i}">${esc(a.label)}${a.kind === 'bet' ? `<small>${pct(a.amt / q.pot, 0)} of the pot</small>` : ''}</button>`).join(''));
   $$('#prChoices button').forEach(b => b.onclick = async () => {
-    const chosen = +b.dataset.a; $$('#prChoices button').forEach(x => { x.disabled = true; });
+    const chosen = +b.dataset.a, s = S; $$('#prChoices button').forEach(x => { x.disabled = true; x.setAttribute('aria-pressed', x === b); });
+    if (!s.ready) { g.early = true; say(`You chose ${q.actions[chosen].label}`, 'The computer is still working out the answer. It will show up here.'); progress(s); }
     try {
-      const after = await next; if (G !== g) return;
-      const known = row.weight > 1e-3 * solved.weights[g.seat][COMBOS.findIndex(c => g.hero.includes(c[0]) && g.hero.includes(c[1]))]; // not after a step the solver never takes
+      const found = await answer; g.early = false; if (G !== g) return;
+      const { r, row, after } = found, known = row.weight > 1e-3 * s.weights[g.seat][COMBO_INDEX[g.hero[0] * 52 + g.hero[1]]]; // not after a step the solver never takes
       const x = explain({ hand: g.hero, board: r.board, them: THEM[other], pot: r.pot, call, last: r.board.length === 5 || Math.max(...r.contrib) > spot.stack - 1e-6, actions: r.actions, mix: known ? row.strat : null,
         ev: row.actEV.map(v => v + r.contrib[g.seat]), wins: row.equity, after, chosen });
       g.loss += x.loss; g.decisions++; totals.n++; totals.loss += x.loss; saveTotals();
-      take(g, r, chosen); drawTable(); judge(g, r, row, x, chosen, known);
-    } catch (e) { if (G === g) { say('Something went wrong', esc(e.message)); choices('<button type="button" class="primary" data-go="new">Deal a new spot</button>'); } }
+      take(g, g.seat, r.actions[chosen].label, chosen); drawTable(); judge(g, r, row, x, chosen, known);
+    } catch (e) { if (G === g) failed(e); }
   });
 }
 const worth = v => num(Math.abs(v) < 0.005 ? 0 : v);                              // no "−0.00"
@@ -166,7 +201,7 @@ function judge(g, r, row, x, chosen, known) {
   say(title, `${lost}</p>${table}${why}${range}<p class="mute small">"Makes" is what the choice wins on average from here on, and folding is 0. How often a hand wins is counted as if nobody bets again. Small differences don't count, because the solve is not exact.`, cls);
   log(`<details><summary>You: ${label(chosen)} <span class="mute">· ${x.wrong ? `lost ${num(x.loss)} bb, best was ${label(x.best)}` : 'good'}</span></summary>${why}</details>`, true);
   choices('<button type="button" class="primary" id="prNext">Next</button>');
-  $('#prNext').onclick = async e => { e.target.disabled = true; choices(''); say('…', ''); try { await step(g); } catch (err) { if (G === g) { say('Something went wrong', esc(err.message)); choices('<button type="button" class="primary" data-go="new">Deal a new spot</button>'); } } };
+  $('#prNext').onclick = async e => { e.target.disabled = true; choices(''); say('…', ''); try { await step(g); } catch (err) { if (G === g) failed(err); } };
   $('#prNext').focus({ preventScroll: true });
 }
 function finish(g, r) {

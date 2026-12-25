@@ -6,7 +6,8 @@ import { RFI_POSITIONS, chartWeights, onChartsChange } from '../open-charts.js';
 import { $, $$, esc, pct, drawGrid, cardHTML } from './common.js';
 import { local } from '../storage.js';
 
-let Q = null, answered = false, mode = 'rfi';
+let Q = null, answered = false, mode = 'rfi', timer = 0;
+const spare = {};                                                                // the next situation of every drill, solved while you think
 const score = local.get('trainerScore', { n: 0, ok: 0, streak: 0, mistakes: [] });
 
 export function initTrainer() {
@@ -21,6 +22,7 @@ export function initTrainer() {
     else if (!answered && k === 'f') { e.preventDefault(); answer('fold'); }
     else if (answered && (k === ' ' || k === 'enter' || k === 'n')) { e.preventDefault(); next(); }
   });
+  addEventListener('hashchange', prepare);
   saveScore(); next();
 }
 export const trainerScore = () => score;
@@ -39,13 +41,15 @@ function edgeOf(w) {
   };
 }
 
-function next() {
-  answered = false;
+// A situation without a hand: { mode, seat, acts, close (which hands are close) } and, if it had to be solved, { res, evs }
+function situation(mode) {
   if (mode === 'rfi') {
     const pos = RFI_POSITIONS[Math.floor(Math.random() * RFI_POSITIONS.length)];
-    const cls = pickClass(edgeOf(chartWeights(pos)));
-    Q = { mode, pos, cls, seat: [pos, '100 bb', 'Folded to you'], acts: [['agg', 'Raise', 'a'], ['fold', 'Fold', 'f']] };
-  } else if (mode === 'icmpush' || mode === 'icmcall') {
+    return { mode, pos, close: edgeOf(chartWeights(pos)), seat: [pos, '100 bb', 'Folded to you'], acts: [['agg', 'Raise', 'a'], ['fold', 'Fold', 'f']] };
+  }
+  const push = mode === 'push' || mode === 'icmpush', acts = push ? [['agg', 'Shove', 'a'], ['fold', 'Fold', 'f']] : [['agg', 'Call', 'c'], ['fold', 'Fold', 'f']];
+  const solved = (res, near) => { const freq = push ? res.push : res.call, evs = push ? res.pushEV : res.callEV; return { res, evs, close: id => Math.abs(evs[id]) < near || (freq[id] > 0 && freq[id] < 1) }; };
+  if (mode === 'icmpush' || mode === 'icmcall') {
     const P = ICM_PRESETS[Math.floor(Math.random() * ICM_PRESETS.length)];
     const vary = x => Math.max(2, Math.min(25, Math.round(x * (0.6 + Math.random()) * 2) / 2));
     const sb = vary(P.sb), bb = vary(P.bb);
@@ -53,20 +57,23 @@ function next() {
     const u = icmOutcomes({ sb, bb, others: list(P.others), payouts: list(P.pay), dead: P.dead });
     const sc = k => ({ sb: u[k].sb * 100, bb: u[k].bb * 100 });
     const r = solveGeneral({ sbFold: sc('sbFold'), bbFold: sc('bbFold'), sbWin: sc('sbWin'), bbWin: sc('bbWin') }, `icm|${P.name}|${sb}|${bb}`);
-    const push = mode === 'icmpush', freq = push ? r.push : r.call, ev = push ? r.pushEV : r.callEV;
-    const cls = pickClass(id => Math.abs(ev[id]) < 0.4 || (freq[id] > 0 && freq[id] < 1));
-    Q = { mode, icm: true, S: Math.min(sb, bb), cls, res: r, ev: ev[cls], name: P.name,
-      seat: [P.name, `SB ${sb} bb`, `BB ${bb} bb`, push ? 'Folded to you in the SB' : 'SB shoves, you are the BB'],
-      acts: push ? [['agg', 'Shove', 'a'], ['fold', 'Fold', 'f']] : [['agg', 'Call', 'c'], ['fold', 'Fold', 'f']] };
-  } else {
-    const S = Math.round((3 + Math.random() * 17) * 2) / 2, dead = Math.random() < 0.5 ? 0 : 1;
-    const r = solvePushFold(S, dead);
-    const freq = mode === 'push' ? r.push : r.call, ev = mode === 'push' ? r.pushEV : r.callEV;
-    const cls = pickClass(id => Math.abs(ev[id]) < 0.6 || (freq[id] > 0 && freq[id] < 1));
-    Q = { mode, S, dead, cls, res: r, ev: ev[cls],
-      seat: mode === 'push' ? ['Small blind', `${S} bb`, dead ? 'Antes 1 bb' : 'No antes', 'Folded to you'] : ['Big blind', `${S} bb`, dead ? 'Antes 1 bb' : 'No antes', 'SB shoves'],
-      acts: mode === 'push' ? [['agg', 'Shove', 'a'], ['fold', 'Fold', 'f']] : [['agg', 'Call', 'c'], ['fold', 'Fold', 'f']] };
+    return { mode, icm: true, S: Math.min(sb, bb), ...solved(r, 0.4), name: P.name, acts, seat: [P.name, `SB ${sb} bb`, `BB ${bb} bb`, push ? 'Folded to you in the SB' : 'SB shoves, you are the BB'] };
   }
+  const S = Math.round((3 + Math.random() * 17) * 2) / 2, dead = Math.random() < 0.5 ? 0 : 1;
+  return { mode, S, dead, ...solved(solvePushFold(S, dead), 0.6), acts, seat: [push ? 'Small blind' : 'Big blind', `${S} bb`, dead ? 'Antes 1 bb' : 'No antes', push ? 'Folded to you' : 'SB shoves'] };
+}
+// Solves the next situation of this drill, and then one of every other drill, in small steps between your clicks. So a new question
+// never has to wait for its answer.
+function prepare() {
+  clearTimeout(timer);
+  const want = $('#v-trainer').hidden ? null : [mode, 'push', 'call', 'icmpush', 'icmcall'].find(m => m !== 'rfi' && !spare[m]);
+  if (want) timer = setTimeout(() => { spare[want] ??= situation(want); prepare(); }, 50);
+}
+
+function next() {
+  answered = false;
+  Q = spare[mode] || situation(mode); delete spare[mode];
+  Q.cls = pickClass(Q.close); Q.ev = Q.evs?.[Q.cls];
   const combos = CLASS_COMBOS[Q.cls];
   Q.combo = comboStr(combos[Math.floor(Math.random() * combos.length)]);
   $('#trSeat').innerHTML = Q.seat.map(s => `<span class="pill">${esc(s)}</span>`).join('');
@@ -75,7 +82,7 @@ function next() {
   $$('#trChoices button').forEach(b => b.onclick = () => answer(b.dataset.k));
   $('#trFb').className = 'fb';
   $('#trFb').innerHTML = `<h3>Your move</h3><p class="mute">${CLASS_NAMES[Q.cls]}</p>`;
-  showChart(true);
+  showChart(true); prepare();
 }
 
 function current() {

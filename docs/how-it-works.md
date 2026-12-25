@@ -252,9 +252,21 @@ Splitting the work this way gives exactly the same numbers as solving on one thr
 
 ## Practice
 
-[`src/ui/practice.js`](../src/ui/practice.js) · [`src/engine/explain.js`](../src/engine/explain.js)
+[`src/ui/practice.js`](../src/ui/practice.js) · [`src/engine/practice.js`](../src/engine/practice.js) · [`src/engine/explain.js`](../src/engine/explain.js)
 
 Practice solves one spot and then plays hands on it. The button raised and the big blind called, with the ranges of the preflop table. Your hand and the solver's hand are drawn from those ranges, and the solver plays its hand by its own strategy, with the right chance for every action. A flop is solved to 1% of the pot with bets of 33, 75 and 150% for the button, 75% on the turn and river, and a raise on the flop. The big blind always checks first on the flop, which is nearly always right after only calling. This keeps the solve to about 2 GB. With a lower memory limit, the button gets one or two sizes less. Turn and river spots start after both players checked, have bets of 50, 100 and 150% for both players, and take a moment.
+
+**The question comes before the answer.** The cards and your options are on the table at once, and the spot is solved while you think. The options don't depend on the solve: they follow from the bet sizes. If you choose before the solve is done, your choice is kept and judged as soon as the answer is there.
+
+If the other player acts before you, their action would normally come from the solve. For the first question it is drawn by how often the solver takes each action on random boards:
+
+| Who acts before you | Check | Small bet | Medium bet | Big bet | Measured on |
+|---|---|---|---|---|---|
+| Flop: the button, after a check | 54.5% | 19% (a third of the pot) | 11% (75%) | 15.5% (150%) | 24 flops |
+| Turn: the big blind | 91.7% | 5.3% (half the pot) | 1.8% (the pot) | 1.2% (150%) | 40 turns |
+| River: the big blind | 75.9% | 19.9% (half the pot) | 3.1% (the pot) | 1.1% (150%) | 100 rivers |
+
+After the solve, the other player gets a hand that fits: every hand they can have counts as often as the solver plays it this way on this board. All later actions in the hand, and all later hands on the same cards, come from the solve itself. The price of this is that you may face a bet that is rare on this very board. As the button on the turn or river, that is 1 or 2 of 100 questions, if rare means less than 1% of the time. The verdicts stay usable there. Compared with a much more exact solve, on 14 turns and 50 rivers, a mistake was missed for 1 to 4% of the choices after such a bet, and for about 1% after a common one.
 
 **What a decision costs** is the value of the best choice minus the value of yours. Both are worked out against the solver's strategy, and count on you playing as well as possible afterwards (`report(path, 'br')`). The average strategy can't be used for this. It has hardly learned how to go on after an action it never takes, so it would make that action look too bad: on K♥7♦2♣5♠, by 0.2 to 0.6 bb on average.
 
