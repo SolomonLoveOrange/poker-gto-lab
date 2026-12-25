@@ -85,7 +85,7 @@ export function spotJob(p) {
   if (!(p.pot > 0)) throw new Error('Pot must be more than 0.');
   if (!(p.stack >= 0)) throw new Error('Stack must be 0 or more.');
   const board = parseCards(cards.join('')), bet = p.stack > 0;
-  const cfg = { board, pot: p.pot, stack: p.stack, oopBets: bet ? parseSizes(p.ob) : [], ipBets: bet ? parseSizes(p.ib) : [], raises: parseSizes(p.rs), maxRaises: p.mr, addAllIn: !!p.ai && bet, allInAt: 0.67 };
+  const cfg = { board, pot: p.pot, stack: p.stack, oopBets: bet ? parseSizes(p.ob) : [], ipBets: bet ? parseSizes(p.ib) : [], raises: parseSizes(p.rs), maxRaises: p.mr, addAllIn: !!p.ai && bet, allInAt: 0.67, ...(p.start && { start: p.start }) };
   const weights = p.weights || [parseRange(p.oop), parseRange(p.ip)];
   if (weights.some(w => !removeDead(w, board).some(x => x > 0))) throw new Error('Each range needs at least one hand that fits this board.');
   return { cfg, weights };

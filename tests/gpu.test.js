@@ -45,6 +45,11 @@ test('a hand with its suits swapped wins just as often on the swapped board', ()
   assert.ok(seen > 400);
 });
 
+test('the plan can begin at a decision with a size of its own', () => {
+  const cfg = spot('Kh7h2c5s', { raises: [[60], [60], []], start: { player: 1, c: [0, 0], bets: 0, to: 4.2 } }), [root, ...rest] = makePlan(cfg, makeHands(cfg.board, ranges), true).nodes;
+  assert.deepEqual([root.n.player, root.n.actions.map(a => a.label)], [1, ['Check', 'Bet 4.2']]); assert.deepEqual(root.kids[1].n.actions.map(a => a.kind), ['fold', 'call', 'raise']); assert.ok(rest.length > 10);
+});
+
 test('every number on the card has a place of its own', () => {
   const s = new GpuSolver(spot('Kh7h2c5s', { stack: 30 }), ranges, card), n = s.H.map(h => h.n), used = [new Set(), new Set(), new Set()];
   const take = (set, i, size) => { assert.ok(i < size && !set.has(i), `place ${i} of ${size}`); set.add(i); };

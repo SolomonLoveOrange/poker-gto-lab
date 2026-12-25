@@ -36,7 +36,7 @@ export function makePlan(cfg, H, sameSuits = true) {
     else if (n.type === 'chance') t.kids = [add(b.child(n.board, n.contrib, n.street - 1, n.allin, n.cards[0]), street + 1, 0, t)];
     return t;
   };
-  add(b.round(cfg.board.slice(), [0, 0], first), 0, 0, null);
+  add(b.root(), 0, 0, null);
   // Boards of every street, without the ones that are the same with other suits
   const boards = [[{ board: cfg.board, dealt: [], parent: 0, list: swaps(cfg.board, H, sameSuits) }]], base = boards[0][0].list;
   for (let s = 1; s < streets; s++) {
@@ -245,7 +245,7 @@ export class GpuSolver extends Solver {
     const real = (list, p, times) => { const n = this.H[p].n, out = new Float64Array(times * n); for (let a = 0; a < times; a++) for (let h = 0; h < n; h++) out[a * n + h] = list[a * n + map[p][h]]; return out; };
     const learned = async t => { const p = t.n.player, k = t.kids.length * this.H[p].n; return real((await this.read([[this.kept[t.piece][1], t, at * k, k]]))[0], p, t.kids.length); };
     const shown = async t => { // this node on the real board, as Solver.describe wants it
-      const n = { type: t.type, board, contrib: t.n.contrib, loser: t.n.loser, player: t.n.player, street: t.n.street, actions: t.n.actions, children: t.kids.map(k => ({ type: k.type })) };
+      const n = { type: t.type, board, contrib: t.n.contrib, bets: t.n.bets, loser: t.n.loser, player: t.n.player, street: t.n.street, actions: t.n.actions, children: t.kids.map(k => ({ type: k.type })) };
       if (t.type === 'chance') { n.cards = []; for (let c = 0; c < 52; c++) if (!board.includes(c)) n.cards.push(c); }
       if (t.type === 'player') n.ssum = await learned(t);
       return n;

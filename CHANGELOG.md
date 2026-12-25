@@ -2,6 +2,19 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.15.0] - 2026-12-25
+
+### Added
+- **A box for any bet size.** If somebody bets or raises an unusual amount, type it in bb on the Solver page. The page works out the best answers to that size, before the flop and on every street. The usual sizes stay as buttons, and the answers use them.
+  - **Before the flop**, this takes 1 to 9 seconds, longest for a raise from the first seat. The size matters: the big blind folds 48% against a button raise to 2.5 bb, and 81% against 5 bb.
+  - **After the flop**, it takes 1 to 3 seconds on an RTX 5060 Ti for a bet after a check, or for a raise. A flop bet by the first player takes as long as a normal flop.
+- `data/three-way.bin`: how often every three hands win against each other. It is 0.8 MB, and the page loads it only when you type a size before the flop.
+
+### Changed
+- The program that solves the preflop table moved from `tools/` to `src/engine/`, because the page now uses it too. The table itself is the same.
+
+Eight new tests (82 in total).
+
 ## [3.14.0] - 2026-12-25
 
 ### Added

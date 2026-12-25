@@ -3,25 +3,27 @@
 // a flop, it is solved to the river in the background, and every step on it only looks up the result. The turn and the
 // river are then solved again when their card is dealt: that is quick, and leaves room for more bet sizes.
 import { CATEGORY, CLASS_COMBOS, CLASS_NAMES, CLASS_SIZE, COMBOS, COMBO_INDEX, categoryOf, classOf, classWeights, comboStr, evalHand, parseCard, parseRange } from '../engine/poker.js';
-import { SEATS, chance, flopSpot, rangesAt } from '../engine/table.js';
+import { SEATS, STACK, chance, flopSpot, leastRaise, rangesAt } from '../engine/table.js';
+import { raiseTree } from '../engine/table-solver.js';
 import { SolverClient } from '../solver/client.js';
 import { $, $$, actionColors, actionStyle, advice, cardHTML, combosOf, drawGrid, esc, num, pct, pickCard } from './common.js';
 import { BET_SIZES, cardKnown, cost, fill, findCard, flopSizes, gb, initSetup, laterSizes, learnSpeed, memoryFor, onSettings, openForm, pickButtons, setMemory, solverSettings, spotJob, submit } from './setup.js';
-import { loadTable } from './table-file.js';
+import { answerRaise, loadTable, stopRaise } from './table-file.js';
 import { local } from '../storage.js';
 
 const RARE = 0.005;                                      // an action taken less often than this is called rare
 const STREETS = ['flop', 'turn', 'river'], SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' }, cap = s => s[0].toUpperCase() + s.slice(1);
 
 // One solver for the flop (or a spot set up by hand), one for the turn and one for the river, so that going back a street finds its
-// result again. solved: { key, expl, stopped, run }
-const levels = [{ client: new SolverClient(), solved: null }, { solved: null }, { solved: null }];
+// result again. The last three are for the same streets, from a decision where somebody bets a size that you typed.
+// solved: { key, expl, stopped, run }
+const levels = [{ client: new SolverClient(), solved: null }, { solved: null }, { solved: null }, { solved: null }, { solved: null }, { solved: null }];
 let table = null, runs = 0;
 // The hand so far. Each step is one of:
 //   { k: 'start', spot, extra }       a spot that was set up by hand; only ever first, and it replaces everything before the flop
-//   { k: 'pre', n, a }                before the flop: action a at table node n
+//   { k: 'pre', n, a, part }          before the flop: action a at table node n. part: see typeRaise, only for a size that you typed
 //   { k: 'flop', cards, sizes, extra } sizes: the bets allowed on the flop, in % of the pot. extra: see extraHands
-//   { k: 'act', a, p, label, ... }    after the flop: action a by player p (0 acts first, 1 acts last)
+//   { k: 'act', a, p, label, ... }    after the flop: action a by player p (0 acts first, 1 acts last). spot: see typedSpot, only for a size that you typed
 //   { k: 'card', c, card, spot }      the turn or river. spot: what is solved again from here on, or null
 let steps = [], pinned = null, hover = null, view = 'strategy', picked = [], lastFlop = null;
 let hands = {};                                          // the two cards picked for a seat, kept until a new hand: seat -> ['Ah', 'Kh']
@@ -73,24 +75,33 @@ const extraHands = pot => [pot.oop, pot.ip].map((text, p) => { const i = comboOf
 const countIn = weights => weights.map((w, p) => { const i = comboOf(myCards(p)), least = TINY * Math.max(...w); if (i == null || w[i] >= least) return ''; w[i] = least; return i; });
 // Solves this street again with the cards you picked
 function solveMine() {
-  const i = steps.findLastIndex(s => (s.k === 'card' ? s.spot : s.k !== 'act' && s.k !== 'pre')), s = steps[i];
-  if (s.k !== 'card') steps = steps.with(i, { ...s, extra: extraHands(potNow()) });
+  const i = steps.findLastIndex(s => (s.k === 'card' || s.k === 'act' ? s.spot : s.k !== 'pre')), s = steps[i];
+  if (s.k === 'flop' || s.k === 'start') steps = steps.with(i, { ...s, extra: extraHands(potNow()) });
   else { const weights = s.spot.weights.map(w => w.slice()), added = countIn(weights); steps = steps.with(i, { ...s, spot: { ...s.spot, weights, key: `${s.spot.key} ${added}` } }); }
   render();
 }
 const keyOf = s => JSON.stringify([s.board, s.pot, s.stack, s.oop, s.ip, s.ob, s.ib, s.rs, s.mr, s.ai]);
 // The solve that the current step belongs to: { spot, key, level, from }. from: the first step after it starts.
 function stageNow() {
-  const i = steps.findLastIndex(s => s.k === 'card' && s.spot);
-  if (i >= 0) return { spot: steps[i].spot, key: steps[i].spot.key, level: steps[i].spot.board.length - 3, from: i + 1 };
+  const i = steps.findLastIndex(s => s.k !== 'start' && s.spot), s = steps[i], typed = s?.k === 'act';
+  if (s) return { spot: s.spot, key: s.spot.key, level: s.spot.board.length - 3 + (typed ? 3 : 0), from: typed ? i : i + 1, typed };
   const spot = solverSpot(); return spot && { spot, key: keyOf(spot), level: 0, from: steps.findIndex(s => s.k === 'flop') + 1 || 1 };
 }
 // The turn or river as a spot of its own: the hands both players still have, the pot and the money behind. null if a player
 // never gets here, so there is nothing to solve.
+const handsNow = c => { // hands that almost never get here only cost time. c: a card that is dealt now
+  const weights = rep.combos.map(w => { const top = Math.max(...w); return w.map((x, i) => (x < 0.005 * top || COMBOS[i].includes(c) ? 0 : x)); });
+  return weights.some(w => !(w.reduce((a, b) => a + b, 0) > 1e-6)) ? null : weights;
+};
+// A bet or raise to `to` bb by the player to act, of a size the solver doesn't use: this street, solved again from this decision on. This
+// player has only that size here, and all later decisions have the usual ones. null as in nextSpot.
+function typedSpot(to) {
+  const { spot, key, level, from } = stageNow(), { run, expl } = levels[level].solved, weights = handsNow(); if (!weights) return null;
+  const added = countIn(weights);
+  return { ...spot, weights, start: { player: rep.player, c: rep.contrib, bets: rep.bets, to }, rough: spot.rough || expl > solverSettings().target, key: JSON.stringify([key, run, steps.slice(from).map(s => s.a ?? s.card), to, added]) };
+}
 function nextSpot(card) {
-  const { spot, key, level, from } = stageNow(), c = parseCard(card), { run, expl } = levels[level].solved;
-  const weights = rep.combos.map(w => { const top = Math.max(...w); return w.map((x, i) => (x < 0.005 * top || COMBOS[i].includes(c) ? 0 : x)); }); // hands that almost never get here only cost time
-  if (weights.some(w => !(w.reduce((a, b) => a + b, 0) > 1e-6))) return null;
+  const { spot, key, level, from } = stageNow(), { run, expl } = levels[level].solved, weights = handsNow(parseCard(card)); if (!weights) return null;
   const added = countIn(weights);
   return { board: [...board(), card], pot: rep.pot, stack: spot.stack - rep.contrib[0], paid: (spot.paid || 0) + rep.contrib[0], weights, ...laterSizes(STREETS[rep.street], own() && potNow()),
     rough: spot.rough || expl > solverSettings().target, key: JSON.stringify([level ? key : '', run, steps.slice(from).map(s => s.a ?? s.card), card, added]) };
@@ -100,7 +111,9 @@ function newHand() { hands = {}; go([]); }
 function go(next) { steps = next; pinned = hover = null; picked = []; render(); }
 // Draws the current step. After the flop it first needs the spot solved, and then the solver's report on this step.
 async function render() {
-  const mine = ++seq, stage = stageNow(), key = stage?.key, at = stage && levels[stage.level];
+  const part = waiting(); if (working && working.part !== part) { stopRaise(); working = null; }
+  if (part && !working && !part.error) workOut(part);
+  const mine = ++seq, stage = part ? null : stageNow(), key = stage?.key, at = stage && levels[stage.level];
   if (running && running.key !== key) { levels[running.level].client.stop(); running = null; } // the player went somewhere else
   rep = null;
   if (!stage) { draw(); return; }
@@ -113,6 +126,7 @@ async function render() {
   const path = steps.slice(stage.from).map(s => (s.k === 'act' ? { a: s.a } : { c: s.c }));
   try {
     const now = await at.client.report(path); if (mine !== seq) return;
+    const first = steps[stage.from]; if (stage.typed && first.often == null) { const r = await at.client.report([]); if (mine !== seq) return; first.often = mean(r.hands, h => h.strat[first.a]); }
     rep = now;
     // The solver's answer for a hand that hardly ever plays this way is mostly noise. What each action is worth, if you play well afterwards, still counts.
     const p = now.player, cards = now.type === 'player' ? myCards(p) : [], i = comboOf(cards), start = i == null ? 0 : (stage.spot.weights?.[p] || parseRange([stage.spot.oop, stage.spot.ip][p]))[i];
@@ -121,6 +135,22 @@ async function render() {
   catch (e) { if (mine === seq) { at.solved = null; failed = { key, message: e.message }; draw(); } return; }
   if (mine === seq) draw();
 }
+
+// ---------------- a size that you typed, before the flop ----------------
+// The table only knows the usual sizes, so everything after this raise is worked out now (see raiseTree). part: { t, job, done, error }.
+const parts = new WeakMap(), waiting = () => steps.find(s => s.part && !s.part.done)?.part;   // parts: decision -> size -> part, so that nothing is worked out twice
+let working = null;                                      // the part that is being worked out: { part, share }
+function typeRaise(n, to) {
+  if (!parts.has(n)) parts.set(n, new Map());
+  const all = parts.get(n); if (!all.has(to)) all.set(to, raiseTree(n, to));
+  const part = all.get(to), root = part.t.root; go([...steps, { k: 'pre', n: root, a: root.actions.length - 1, part }]);
+}
+async function workOut(part) {
+  const mine = working = { part, share: 0 };
+  try { await answerRaise(part, x => { if (working === mine) { mine.share = x; drawProgress(); } }); part.done = true; part.job = null; } catch (e) { part.error = e.message; }
+  if (working === mine) { working = null; render(); }
+}
+const mean = (list, f) => { let w = 0, x = 0; for (const h of list) { w += h.weight; x += h.weight * f(h); } return w ? x / w : 0; };
 
 // ---------------- solving ----------------
 async function solve({ spot, key, level }) {
@@ -140,7 +170,7 @@ async function solve({ spot, key, level }) {
     });
     if (running !== mine) return;                                                  // stopped, because the player went somewhere else
     at.solved = { key, expl: done.expl, stopped: done.stopped, run: ++runs };
-    if (spot.board.length === 3) learnSpeed(cost({ cfg, weights }, steps.find(s => s.k === 'flop')?.sizes.length), done);
+    if (!level && spot.board.length === 3) learnSpeed(cost({ cfg, weights }, steps.find(s => s.k === 'flop')?.sizes.length), done);
   } catch (e) {
     if (running !== mine) return;
     failed = { key, message: e.message };
@@ -150,7 +180,7 @@ async function solve({ spot, key, level }) {
 const fmtTime = s => (s < 60 ? `${s.toFixed(0)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
 function drawProgress() {
   if (!$('#hdProg')) return;
-  $('#hdProg').style.width = (running?.part || 0) * 100 + '%'; $('#hdStatus').textContent = running?.text || 'Getting ready…';
+  $('#hdProg').style.width = (working?.share ?? running?.part ?? 0) * 100 + '%'; $('#hdStatus').textContent = working ? (working.share ? `${pct(working.share, 0)} done` : 'Getting ready…') : running?.text || 'Getting ready…';
 }
 
 // ---------------- the top: seats, cards and the hand so far ----------------
@@ -158,7 +188,7 @@ function drawTop() {
   const pot = potNow(), node = own() || !table ? null : spotAtTable(), stage = stageNow(), solved = stage && levels[stage.level].solved;
   drawSeats(pot, node, rep?.type === 'player' ? rep.player : null); drawBoard(pot); drawCrumbs(pot);
   const before = own() ? [] : steps.filter(s => s.k === 'pre');
-  $('#hdRare').hidden = !(before.some(s => mix(s.n, rangesAt(s.n)[s.n.player])[s.a] < RARE) || steps.some(s => s.k === 'act' && s.often < RARE));
+  $('#hdRare').hidden = !(before.some(s => (!s.part || s.part.done) && mix(s.n, rangesAt(s.n)[s.n.player])[s.a] < RARE) || steps.some(s => s.k === 'act' && s.often != null && s.often < RARE));
   const rough = solved && rep && solved.expl > solverSettings().target;
   $('#hdRough').hidden = !rough && !(rep && stage.spot.rough);
   if (!rough) $('#hdRough').textContent = 'An earlier street of this hand was not solved to the end, so these ranges are a rough guess.';
@@ -168,6 +198,7 @@ function draw() {
   $('#hdMain').inert = false; drawTop();
   const pot = potNow(), node = own() || !table ? null : spotAtTable(), stage = stageNow();
   if (!pot && !node) return;                                                       // the preflop ranges are still loading
+  if (waiting()) return drawWorking(waiting(), steps.find(s => s.part && !s.part.done));
   if (node?.type === 'node') return drawDecision(tableDecision(node));
   if (!pot) return drawTableEnd(node);
   if (!stage) return dealFlop(pot);
@@ -180,7 +211,7 @@ function draw() {
 function drawSeats(pot, node, now) {
   const seats = own() ? [0, 1] : SEATS.map((_, i) => i), at = p => (own() ? p : pot.seats[p]), end = !(now != null || node?.type === 'node');
   const turn = now != null ? at(now) : node?.type === 'node' ? node.player : null, chips = own() ? [0, 0] : node ? [...node.c] : seats.map(() => 0);
-  const spot = stageNow()?.spot; if (spot) [0, 1].forEach(p => { chips[at(p)] += (spot.paid || 0) + (rep?.contrib[p] || 0); });
+  const spot = stageNow()?.spot; if (spot) [0, 1].forEach(p => { chips[at(p)] += (spot.paid || 0) + ((rep?.contrib || spot.start?.c)?.[p] || 0); });
   const next = node?.type === 'node' ? ahead(node) : {}, deal = steps.findLastIndex(s => s.k === 'flop' || s.k === 'card'); // actions of earlier streets are over
   const lastOf = p => steps.findLastIndex(s => (s.k === 'pre' ? s.n.player : s.k === 'act' ? at(s.p) : -1) === p);
   $('#hdSeats').className = `seats${own() ? ' two-seats' : ''}`;
@@ -204,7 +235,7 @@ function ahead(x) {
 }
 function drawBoard(pot) {
   const el = $('#hdBoard'), cards = board(); el.hidden = !pot; if (!pot) return;
-  const spot = stageNow()?.spot || pot, total = rep ? rep.pot : spot.pot, left = spot.stack - (rep ? Math.max(...rep.contrib) : 0);
+  const spot = stageNow()?.spot || pot, paid = rep?.contrib || spot.start?.c || [0, 0], total = spot.pot + paid[0] + paid[1], left = spot.stack - Math.max(...paid);
   el.innerHTML = `<span class="felt">${[0, 1, 2, 3, 4].map(i => (cards[i] ? cardHTML(cards[i]) : '<span class="card none"></span>')).join('')}</span>
     <span><b>Pot ${num(total, 1)} bb</b><span class="mute small" style="display:block">${left > 0.005 ? `${num(left, 1)} bb behind` : 'All-in'}</span></span>
     ${rep ? '<button type="button" class="ghost sm" style="margin-left:auto">Edit or save this spot</button>' : ''}`;
@@ -233,6 +264,7 @@ function tableDecision(n) {
   const name = SEATS[n.player], range = rangesAt(n)[n.player], total = combosOf(range), lost = total < 0.5;   // lost: nobody gets here, so show what every hand would do
   const w = lost ? new Float64Array(169).fill(1) : range;
   return { name, seat: n.player, actions: n.actions, often: mix(n, w), classes: Array.from(w, (x, h) => ({ w: x, p: n.actions.map((_, a) => chance(n, a, h)) })), act: a => go([...steps, { k: 'pre', n, a }]),
+    own: n.bet < STACK && { least: leastRaise(n), most: STACK, bet: n.bet, to: n.actions.map((a, i) => (a.kind === 'raise' || a.kind === 'allin' ? n.children[i].c[n.player] : 0)), go: to => typeRaise(n, to) },
     info: `pot ${num(n.pot, 1)} bb${lost ? ' · showing every hand' : total < 1325 ? ` · ${name} has ${pct(total / 1326, total < 66 ? 1 : 0)} of hands here` : ''}${n.full ? ' · three players are already in, so calling is not possible' : ''}` };
 }
 function solvedDecision(pot) {
@@ -248,7 +280,13 @@ function solvedDecision(pot) {
   }
   classes.forEach((c, h) => { if (c.w) c.p = c.p.map(x => x / c.w); c.ev /= c.n; c.eq /= c.n; c.w /= CLASS_SIZE[h]; });
   const act = a => go([...steps, { k: 'act', a, p: player, label: rep.actions[a].label, kind: actions[a].kind, col: cols[a], often: W ? often[a] / W : 0 }]);
-  return { name, seat: own() ? player : pot.seats[player], actions, often: often.map(x => (W ? x / W : 0)), classes, act, solved: true, info: W > 1e-6 ? `${W < 10 ? W.toFixed(1) : W.toFixed(0)} combos` : `${name} never gets here when playing well, so there is nothing to show`,
+  const { contrib: c } = rep, S = stageNow().spot.stack, bet = c[1 - player] > c[player] ? c[1 - player] : 0;
+  const typed = to => {
+    const spot = typedSpot(to); if (!spot) return false;
+    const all = to >= S - 1e-9, kind = all ? 'allin' : bet ? 'raise' : 'bet', x = String(+to.toFixed(2));
+    go([...steps, { k: 'act', a: bet ? 2 : 1, p: player, label: all ? `All-in ${+(to - c[player]).toFixed(2)}` : bet ? `Raise to ${x}` : `Bet ${x}`, kind, col: actionColors([{ kind }])[0], often: null, spot }]);
+  };
+  return { name, own: c[1 - player] < S - 1e-9 && { least: Math.min(S, bet ? 2 * bet - c[player] : 1), most: S, bet, pot: rep.pot, to: rep.actions.map(a => (a.amt && a.kind !== 'call' ? c[player] + a.amt : 0)), go: typed }, seat: own() ? player : pot.seats[player], actions, often: often.map(x => (W ? x / W : 0)), classes, act, solved: true, info: W > 1e-6 ? `${W < 10 ? W.toFixed(1) : W.toFixed(0)} combos` : `${name} never gets here when playing well, so there is nothing to show`,
     kpis: `<div>${esc(name)}'s equity<b>${pct(eq / n)}</b></div><div>${esc(name)}'s EV<b>${num(ev / n)} bb</b></div><div>Pot now<b>${num(rep.pot, 1)} bb</b></div><div>Accuracy<b>${levels[stageNow().level].solved.expl.toFixed(2)}%</b></div>`, other, others: rep.ranges[1 - player].map((x, h) => x / CLASS_SIZE[h]) };
 }
 
@@ -257,7 +295,7 @@ function drawDecision(d) {
   const { actions, often, classes } = d, cols = actionColors(actions), show = d.solved ? view : 'strategy';
   $('#hdActs').innerHTML = actions.map((a, i) => `<button type="button" class="act" data-a="${i}" style="${actionStyle(cols[i])}">${esc(a.label)}<small>${pct(often[i])} ›</small></button>`).join('');
   $$('#hdActs .act').forEach(b => b.onclick = () => d.act(+b.dataset.a));
-  pinned ??= classNow(d.seat); drawHand(d);
+  drawOwn(d); pinned ??= classNow(d.seat); drawHand(d);
   $('#hdBar').innerHTML = often.map((f, i) => `<span style="width:${f * 100}%;background:${cols[i]}"></span>`).join('');
   $('#hdWho').innerHTML = `<b style="color:var(--ink)">${esc(d.name)} to act</b> · ${esc(d.info)}`;
   $('#hdView').hidden = !d.solved; $$('#hdView button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === show));
@@ -271,6 +309,21 @@ function drawDecision(d) {
   $('#hdLegend').innerHTML = show === 'strategy' ? actions.map((a, i) => `<span><i style="background:${cols[i]}"></i>${esc(a.label)}</span>`).join('')
     : `<span><i style="background:${heat(0, 0, 1)}"></i>Low</span><span><i style="background:${heat(1, 0, 1)}"></i>High${show === 'ev' ? ' (bb, in each square)' : ' (%, in each square)'}</span>`;
   grid(); side();
+}
+// ---------------- a size that the solver doesn't use ----------------
+// d.own: { least, most, bet: the bet to raise, or 0, pot, to: what each usual action raises to, go(to): plays it, or returns false }
+function drawOwn(d) {
+  const f = $('#hdOwn'), o = d.own; f.hidden = !o; if (!o) return;
+  const box = $('input', f), say = $('#hdOwnSay'), verb = d.solved && !o.bet ? 'bets' : 'raises to', read = () => Math.min(o.most, Math.round(100 * parseFloat(box.value.trim().replace(',', '.'))) / 100);
+  $('label', f).innerHTML = `Another size: <b>${esc(d.name)}</b> ${verb}`; box.value = say.textContent = ''; say.className = 'small mute';
+  box.oninput = () => { const to = read(); say.className = 'small mute'; say.textContent = !(to > 0) ? '' : to >= o.most ? 'All-in' : verb === 'bets' ? `${pct(to / o.pot, 0)} of the pot` : o.bet > 1 ? `${num(to / o.bet, 1)} times the bet` : ''; };
+  f.onsubmit = e => {
+    e.preventDefault(); const to = read(), usual = o.to.findIndex(x => Math.abs(x - to) < 0.005), wrong = text => { say.className = 'small neg'; say.textContent = text; box.focus(); };
+    if (!(to > 0)) wrong('Type a number, like 3.5.');
+    else if (usual >= 0) d.act(usual);
+    else if (to < o.least) wrong(verb === 'bets' ? `The smallest bet is ${+o.least.toFixed(2)} bb.` : `The smallest raise is to ${+o.least.toFixed(2)} bb.`);
+    else if (o.go(to) === false) wrong('One of the players never gets here when playing well, so there is nothing to solve.');
+  };
 }
 // ---------------- your two cards, and what to do with them ----------------
 const cardsOf = seat => (hands[seat] || [null, null]).map(c => (c && board().includes(c) ? null : c));     // a card that was dealt can't be in a hand
@@ -413,8 +466,18 @@ function dealNext(pot) {
   $$('.pc', el).forEach(b => b.onclick = () => deal(b.dataset.c));
   $('#hdRandom').onclick = () => deal(randomCards(used, 1)[0]);
 }
-function drawSolving(pot, { spot, level }) {
-  scene({ title: `Solving this ${STREETS[board().length - 3]}`, text: level ? 'All six bet sizes, with the hands both players still have here.' : 'This works out every decision from here to the river. It takes the longest on the flop.', ranges: startRanges(spot, pot),
+function drawWorking(part, s) {
+  const what = `${SEATS[s.n.player]}'s ${s.n.actions[s.a].label.toLowerCase()}`, size = part.t.nodes.length;
+  if (part.error) {
+    const el = scene({ title: 'This size could not be worked out', text: part.error, body: '<div class="row" style="margin-top:16px"><button type="button" class="primary" id="hdRetry">Try again</button><button type="button" class="ghost" data-go="back">Back one step</button></div>' });
+    $('#hdRetry').onclick = () => { part.error = null; render(); }; $('[data-go]', el).addEventListener('click', () => { part.error = null; }); return;
+  }
+  scene({ title: `Working out the answers to ${what}`, text: `The ready-made ranges only know the usual sizes. Your computer now works out which hands raise this much, and how everyone should answer.${size > 2000 ? ' This takes longest for the first seats, because so many players are left.' : ''}`,
+    body: '<div class="prog" style="margin-top:14px"><span id="hdProg"></span></div><div class="row" style="margin-top:10px"><button type="button" class="ghost sm" data-go="back">Stop and go back</button><span class="mute small" id="hdStatus" role="status"></span></div>' });
+  drawProgress();
+}
+function drawSolving(pot, { spot, level, from, typed }) {
+  scene({ title: typed ? `Solving ${nameOf(pot, steps[from].p)}'s ${steps[from].label.toLowerCase().replace('bet ', 'bet of ')}` : `Solving this ${STREETS[board().length - 3]}`, text: typed ? `This works out which hands ${steps[from].kind !== 'raise' ? 'bet' : 'raise'} this much, and how to answer it with the usual sizes.` : level ? 'All six bet sizes, with the hands both players still have here.' : 'This works out every decision from here to the river. It takes the longest on the flop.', ranges: startRanges(spot, pot),
     body: '<div class="prog" style="margin-top:14px"><span id="hdProg"></span></div><div class="row" style="margin-top:10px"><button type="button" class="ghost sm" id="hdStop">Stop and use what is there</button><span class="mute small" id="hdStatus" role="status"></span></div>' });
   $('#hdStop').onclick = e => { e.target.disabled = true; levels[level].client.stop(); };
   drawProgress();

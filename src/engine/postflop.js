@@ -10,6 +10,9 @@ export const boardKey = b => [...b].sort((x, y) => x - y).reduce((k, c) => k * 5
 
 // ---------------- tree builder ----------------
 // cfg: { board:[card ints], pot, stack, oopBets, ipBets, raises (% pot), maxRaises, addAllIn, allInAt }
+// start: { player, c, bets, to } = begin in the middle of the first street, at a decision of `player`. c: what both have put in on this
+// street, bets: how many bets and raises there were, to: the one size this player may bet or raise to here, in chips on this street.
+// All decisions after it have the usual sizes.
 // oopBets / ipBets / raises: one list for every street ([33, 75]), or one list per street ([[33], [75], [75]] = flop, turn, river)
 const betsOn = (list, street) => (Array.isArray(list[0]) ? list[street] || [] : list);
 // Sizes as text: "33, 75" for every street, or "33 / 75 / 75, 150" for flop / turn / river
@@ -28,13 +31,15 @@ export function makeBuilder(cfg, { split = false } = {}) {
     if (c[0] >= S - 1e-9 || S <= 0) return endRound(board, c, street);
     return node(0, c, 0, '', board, street);
   }
-  function node(player, c, bets, hist, board, street) {
-    const n = { type: 'player', player, contrib: c.slice(), board, street, actions: [], children: [] };
+  function node(player, c, bets, hist, board, street, own) {
+    const n = { type: 'player', player, contrib: c.slice(), bets, board, street, actions: [], children: [] };
     stats.player++;
     const me = player, op = 1 - player, facing = c[op] - c[me], pot = P0 + c[0] + c[1];
     const add = (label, kind, amt, child) => { n.actions.push({ label, kind, amt }); n.children.push(child); };
+    const typed = verb => { const to = Math.min(own, S), nc = c.slice(), all = to >= S - 1e-9; nc[me] = to; add(all ? `All-in ${fmt(to - c[me])}` : `${verb} ${fmt(to)}`, all ? 'allin' : facing ? 'raise' : 'bet', to - c[me], node(op, nc, bets + 1, hist + 'B', board, street)); };
     if (facing === 0) {
       add('Check', 'check', 0, me === 1 || hist.endsWith('X') ? endRound(board, c, street) : node(op, c, bets, hist + 'X', board, street));
+      if (own) { typed('Bet'); return n; }
       const seen = new Set();
       for (const pct of betsOn(me === 0 ? cfg.oopBets : cfg.ipBets, street)) {
         let amt = Math.round(pot * pct) / 100;
@@ -55,7 +60,8 @@ export function makeBuilder(cfg, { split = false } = {}) {
       add('Fold', 'fold', 0, { type: 'fold', contrib: c.slice(), loser: me });
       const cc = c.slice(); cc[me] = c[op];
       add(`Call ${fmt(facing)}`, 'call', facing, endRound(board, cc, street));
-      if (bets - 1 < cfg.maxRaises && c[op] < S) {
+      if (own) typed('Raise to');
+      else if (bets - 1 < cfg.maxRaises && c[op] < S) {
         const seen = new Set(), potAfter = P0 + 2 * c[op];
         for (const pct of betsOn(cfg.raises, street)) {
           let to = c[op] + Math.round(potAfter * pct) / 100;
@@ -86,8 +92,9 @@ export function makeBuilder(cfg, { split = false } = {}) {
     const b2 = [...board, card];
     return allin ? endRound(b2, c, street + 1) : round(b2, c, street + 1);
   }
-  return { round, endRound, child, stubs, stats, firstStreet, P0, S,
-    tree: () => ({ root: round(cfg.board.slice(), [0, 0], firstStreet), pot: P0, stack: S, board: cfg.board.slice(), stubs, stats }) };
+  const root = () => { const b = cfg.board.slice(), s = cfg.start; return s ? node(s.player, s.c, s.bets, '', b, firstStreet, s.to) : round(b, [0, 0], firstStreet); };
+  return { root, round, endRound, child, stubs, stats, firstStreet, P0, S,
+    tree: () => ({ root: root(), pot: P0, stack: S, board: cfg.board.slice(), stubs, stats }) };
 }
 export function buildTree(cfg) { return makeBuilder(cfg).tree(); }
 
@@ -327,13 +334,12 @@ export class Solver {
   }
   // Plain-data description of a node: both ranges (combos left in each hand class) and, for a decision, the strategy,
   // per-action EVs and equity of every hand. When no more betting is possible: how much of the pot each player wins.
-  // Between streets: also the weight left of each of the 1326 combos, so the next street can be solved again with other bet sizes.
+  // Before the river is over: also the weight left of each of the 1326 combos, so that it can be solved again from here with other bet sizes.
   describe(n, reach, actEV) {
     const ranges = reach.map((r, p) => { const w = new Array(169).fill(0); this.H[p].cls.forEach((c, h) => { w[c] += r[h]; }); return w; });
-    const base = { type: n.type, board: n.board || this.tree.board, contrib: n.contrib, pot: this.tree.pot + n.contrib[0] + n.contrib[1], ranges };
+    const base = { type: n.type, board: n.board || this.tree.board, contrib: n.contrib, pot: this.tree.pot + n.contrib[0] + n.contrib[1], ranges }, weights = () => reach.map((r, p) => { const w = new Float64Array(1326); this.H[p].idx.forEach((ci, h) => { w[ci] = r[h]; }); return w; });
     if (n.type === 'chance') {
-      const allin = n.contrib[0] >= this.tree.stack - 1e-9;
-      const combos = reach.map((r, p) => { const w = new Float64Array(1326); this.H[p].idx.forEach((ci, h) => { w[ci] = r[h]; }); return w; });
+      const allin = n.contrib[0] >= this.tree.stack - 1e-9, combos = weights();
       return { ...base, cards: n.cards, street: n.street, allin, combos, ...(allin && { share: this.shares(n.board, reach) }) };
     }
     if (n.type === 'show') return { ...base, share: this.shares(n.board, reach) };
@@ -352,7 +358,7 @@ export class Solver {
       hands.push({ combo: cardStr(me.c1[h]) + cardStr(me.c2[h]), cls: me.cls[h], weight: reach[pl][h], strat: s, actEV: ev,
         ev: s.reduce((x, p, a) => x + p * (Number.isFinite(ev[a]) ? ev[a] : 0), 0), equity: eq[h] });
     }
-    return { ...base, player: pl, hands, actions: n.actions.map((a, i) => ({ ...a, ends: n.children[i].type === 'fold' || n.children[i].type === 'show' })) };
+    return { ...base, player: pl, bets: n.bets, stack: this.tree.stack, combos: weights(), hands, actions: n.actions.map((a, i) => ({ ...a, ends: n.children[i].type === 'fold' || n.children[i].type === 'show' })) };
   }
   // report for a whole tree held here (no stubs below the node). mode: how the player whose turn it is goes on after each action:
   // 'ev' = by the average strategy, 'br' = as well as possible. Only 'br' is fair to an action the solver never takes: the average

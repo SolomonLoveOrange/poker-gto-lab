@@ -9,19 +9,22 @@ export const POST = [2, 3, 4, 5, 0, 1];                                // order 
 export const STACK = 100, MAX_WAY = 3;
 const BLINDS = [0, 0, 0, 0, 0.5, 1], N = 169, FULL = 200;              // stored in steps of half a percent
 const half = x => Math.min(STACK, Math.round(x * 2) / 2);
-const text = x => String(Math.round(x * 10) / 10);
+const text = x => String(+x.toFixed(2));
 
 // Every decision (nodes) and every way the betting can end (ends), in a fixed order.
 // first: the first seat that still has cards (0 = everyone). ver: for each player, a number that changes with every action they take.
-export function buildTable({ first = 0 } = {}) {
+// typed: { at, to } = only the part of a table that starts at its decision `at`, where that player raises to `to` bb instead of the
+// usual size. Everyone's answers to it have the usual sizes. at: a decision, or only its { player, level, raiser, bet, c, folded }.
+export function buildTable({ first = 0, typed = null } = {}) {
   const nodes = [], ends = []; let versions = 6;
-  const visit = (s, parent) => {
+  const visit = (...args) => { const x = decide(...args); if (x.type === 'node') x.last = nodes.length; return x; }; // last: the first decision that no longer follows from this one
+  const decide = (s, parent, own) => {
     const alive = [0, 1, 2, 3, 4, 5].filter(p => !s.folded[p]), pot = s.c.reduce((a, b) => a + b, 0);
     if (alive.length === 1 || s.actor < 0) {
       const e = { type: alive.length === 1 ? 'win' : s.bet >= STACK ? 'allin' : 'flop', level: s.level, alive, c: s.c, ver: s.ver, pot, parent };
       ends.push(e); return e;
     }
-    const a = s.actor, n = { type: 'node', id: nodes.length, player: a, level: s.level, bet: s.bet, c: s.c, ver: s.ver, folded: s.folded, pot, parent, actions: [], children: [], vers: [], full: false };
+    const a = s.actor, n = { type: 'node', id: nodes.length, player: a, level: s.level, raiser: s.raiser, bet: s.bet, c: s.c, ver: s.ver, folded: s.folded, pot, parent, actions: [], children: [], vers: [], full: false };
     nodes.push(n);
     const add = (kind, label, change) => {
       const v = versions++, t = { ...s, c: s.c.slice(), folded: s.folded.slice(), ver: s.ver.slice() };
@@ -32,10 +35,11 @@ export function buildTable({ first = 0 } = {}) {
     };
     add('fold', 'Fold', t => { t.folded[a] = true; });
     const raise = (to, label) => add(to >= STACK ? 'allin' : 'raise', to >= STACK ? 'All-in' : label, t => { t.bet = t.c[a] = to; t.level = to >= STACK ? 4 : s.level + 1; t.raiser = a; });
-    if (s.level === 0) { raise(a === 4 ? 3 : 2.5, `Raise to ${a === 4 ? 3 : 2.5}`); return n; }
+    if (s.level === 0) { const to = own ?? (a === 4 ? 3 : 2.5); raise(to, `Raise to ${text(to)}`); return n; }
     const inPot = alive.filter(p => s.c[p] === s.bet).length;
     if (s.bet >= STACK || inPot < MAX_WAY) add('call', `Call ${text(s.bet - s.c[a])}`, t => { t.c[a] = s.bet; }); else n.full = true;
-    if (s.bet < STACK) {
+    if (own) raise(own, `${s.level + 2}-bet to ${text(own)}`);
+    else if (s.bet < STACK) {
       const later = POST[a] > POST[s.raiser], callers = inPot - 1;     // bigger when out of position, and one bet more for every caller
       const to = s.level === 1 ? half(s.bet * (later ? 3 : 4.5) + callers * s.bet) : s.level === 2 ? half(s.bet * (later ? 2.2 : 2.6) + callers * s.bet) : STACK;
       if (to < STACK * 0.6) raise(to, `${s.level + 2}-bet to ${text(to)}`);
@@ -43,9 +47,15 @@ export function buildTable({ first = 0 } = {}) {
     }
     return n;
   };
-  const root = visit({ c: BLINDS, folded: SEATS.map((_, p) => p < first), level: 0, raiser: 5, actor: first, bet: 1, ver: [0, 1, 2, 3, 4, 5] }, null);
+  const ver = [0, 1, 2, 3, 4, 5], at = typed?.at;
+  const root = at ? visit({ c: at.c, folded: at.folded, level: at.level, raiser: at.raiser, actor: at.player, bet: at.bet, ver }, at.parent || null, typed.to)
+    : visit({ c: BLINDS, folded: SEATS.map((_, p) => p < first), level: 0, raiser: 5, actor: first, bet: 1, ver }, null);
+  if (at) root.as = at;                                                // it stands in for that decision (see rangesAt)
   return { root, nodes, ends, versions };
 }
+
+// The smallest raise the rules allow, in bb: at least as much more as the last raise
+export const leastRaise = n => (n.level ? Math.min(STACK, 2 * n.bet - Math.max(...n.c.filter(x => x < n.bet))) : 2);
 
 // ---------------- the data file ----------------
 // 4 bytes that identify the tree, then for every decision and every action except the last, one number per hand class.
@@ -84,7 +94,7 @@ export function chance(n, a, h) {
 // Everyone's range (169 weights per seat) at a decision or at the end of the betting
 export function rangesAt(x) {
   const r = SEATS.map(() => new Float64Array(N).fill(1));
-  for (let c = x, n = x.parent; n; c = n, n = n.parent) { const a = n.children.indexOf(c); for (let h = 0; h < N; h++) r[n.player][h] *= chance(n, a, h); }
+  for (let c = x, n = x.parent; n; c = n, n = n.parent) { const a = n.children.indexOf(c.as ?? c); for (let h = 0; h < N; h++) r[n.player][h] *= chance(n, a, h); }
   return r;
 }
 // Two players see the flop: the pot, the money behind and both ranges as text, ready for the postflop solver. Hands that get

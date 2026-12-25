@@ -25,7 +25,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 
 | Tool | What it does |
 |---|---|
-| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot. Pick your two cards, or click a hand in the grid and then its suits, to see what to do. If one action is clearly best, the page says so. If it is close, **Random** rolls for you, as often as the solver plays each action. |
+| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot, and a box for any other size that somebody bets. Pick your two cards, or click a hand in the grid and then its suits, to see what to do. If one action is clearly best, the page says so. If it is close, **Random** rolls for you, as often as the solver plays each action. |
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Save spots to open them again. |
 | ⚡ **Solves on your graphics card** | A flop takes seconds with WebGPU. Without a fast graphics card, the same solve runs on all your CPU cores. You choose the accuracy, time limit and memory limit. |
 | ♠️ **Push/fold + ICM** | Which hands go all-in from each seat with a short stack, and which hands call, in chip EV or with ICM for bubbles, final tables and Sit & Gos. |
@@ -77,6 +77,7 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 - **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
 - **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville). From the earlier seats, up to two players can call.
 - **Before the flop:** the answers for the six-player table are solved in advance. All-ins use exact equity, and pots that reach the flop are shared by equity plus a bonus for position, measured per hand by solving a sample of flops.
+- **Any other bet size:** type it, and the page solves the hand again from that decision on, with the hands both players have there.
 
 👉 The full write-up, with diagrams, is in **[docs/how-it-works.md](docs/how-it-works.md)**.
 
@@ -115,6 +116,7 @@ poker-gto-lab/
 │   │   ├── suits.js        #   cards that play the same, because only the suit differs
 │   │   ├── explain.js      #   why a decision is right or wrong, in plain words
 │   │   ├── table.js        #   six-handed preflop table: rules and stored ranges
+│   │   ├── table-solver.js #   solves that table, or the part after a raise of another size
 │   │   ├── pushfold.js     #   push/fold, small blind against big blind (CFR+)
 │   │   ├── shove.js        #   push/fold from the other seats
 │   │   ├── icm.js          #   Independent Chip Model
@@ -123,9 +125,10 @@ poker-gto-lab/
 │   ├── solver/             # solving in the background with Web Workers
 │   │   ├── gpu.js          #   on the graphics card (WebGPU)
 │   │   ├── shaders.js      #   the programs that run on the card (WGSL)
-│   │   └── coordinator.js  #   on the processor, split over several threads
+│   │   ├── coordinator.js  #   on the processor, split over several threads
+│   │   └── table-worker.js #   preflop raises of another size
 │   └── ui/                 # one module per page (solver.js and setup.js share the Solver page)
-├── data/                   # equity table, preflop ranges and sample hands
+├── data/                   # equity tables, preflop ranges and sample hands
 ├── tests/                  # node:test suite
 ├── tools/                  # scripts that rebuild the data files
 └── docs/                   # write-up and screenshots
@@ -137,7 +140,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 74 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 82 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -145,6 +148,7 @@ Runs 74 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - the memory estimate matches the real tree;
 - cards that are solved once for several suits really play the same, and every number on the graphics card has its own place;
 - the six-handed table gives the same answer as a separate two-player solver when only two players take part;
+- solving a preflop raise of the usual size again gives the answers of the table, and a bet that you type gives the same answers as a normal solve with that size;
 - one hand can be played from the first decision to a showdown, with the right pot, stacks and ranges at every step;
 - all 713 two-player pots carry the right numbers to the flop, and the usual ones fit in memory;
 - solving the turn or river again gives both players the same hands and nearly the same value as before;
@@ -163,12 +167,13 @@ Tests run automatically on every push with GitHub Actions. The programs on the g
 
 These limits are there by design:
 
-- **The preflop table has fixed rules:** six players, 100 bb each, no antes, no limping, one raise size per step, and at most three players see a flop.
+- **The preflop table has fixed rules:** six players, 100 bb each, no antes, no limping, one raise size per step, and at most three players see a flop. You can type another size for any raise, but the answers to it use the table's sizes.
 - **Its ranges are approximate.** Play after the flop is estimated, using results measured for the button and big blind for every pair of seats. Use them to learn the shape of each range, not exact percentages. Two known weak spots: players facing a 3-bet probably go all-in too often instead of making a 4-bet, and pots with three players are the least certain.
 - **After the flop, two players only.** A hand with three players stops when they reach the flop.
 - **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all six sizes when you deal them, but the flop strategy itself doesn't know about the extra ones.
 - **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. In a spot you set up yourself, you choose the sizes for both players.
-- **There are six bet sizes**, 33, 50, 75, 100, 125 and 150% of the pot. Raises are always 60% of the pot, once per street.
+- **There are six bet sizes**, 33, 50, 75, 100, 125 and 150% of the pot. Raises are always 60% of the pot, once per street. For a bet or raise of another size, use the box: the answers to it use these sizes again.
+- **A size that you type is taken as good play.** The page assumes that the player picks the best hands for that size. Somebody who only bets that much with strong hands should get more folds than the page says. A size that good players almost never use is marked as a rough guess.
 - **Fast flops need a graphics card and a browser with WebGPU**, such as a recent Chrome or Edge. Only one card, an RTX 5060 Ti, was tested. Everything else works the same without one, but a flop can take minutes.
 - **Flop solves need memory**, up to a few GB for hands that start before the flop, depending on the ranges and bet sizes. Your own spots can need more. You can allow up to 16 GB. On the processor that is the most Chrome gives one tab, and the browser needs 2 to 3 GB on top of what the page shows. Turn and river spots are light.
 - **Practice always plays the same kind of hand**: the button raises and the big blind calls, with up to three bet sizes. After a start on the flop, the turn and river have one size, 75%. The flop is solved to about 1% of the pot, so differences smaller than that are not counted as mistakes.

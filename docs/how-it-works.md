@@ -62,6 +62,28 @@ A spot you set up yourself works the same way. You choose the sizes of both play
 
 A bet of more than two thirds of the stack becomes all-in, so with short stacks some sizes fall together.
 
+**Any other size.** Real opponents don't always bet these sizes. Every decision has a box where you can type what the player really bets or raises to, in bb. The page then solves the hand again from that decision on:
+
+- Both players start with the hands they have at that point, and the pot is what it is.
+- The player who bets can check (or fold or call) or use your size, and nothing else. This shows which hands suit that size.
+- All later decisions have the usual sizes.
+
+The size changes the answer a lot. Button against big blind on K♥7♦2♣, with 5.5 bb in the pot, after the big blind checks:
+
+| Button bets | Big blind folds | Calls | Raises |
+|---|---|---|---|
+| 2.2 bb | 40% | 49% | 12% |
+| 4.5 bb | 55% | 40% | 6% |
+| 20 bb | 83% | 15% | 2% |
+| 60 bb | 94% | 1% | 5% |
+
+On an RTX 5060 Ti these take 1 to 3 seconds, because the button's bet is one branch of the flop. If the first player bets, everything after a check has to be solved too, so that takes as long as the flop itself. The normal solve is kept, so going back needs no new one. Before the flop, the same idea works [on the preflop table](#a-raise-of-another-size).
+
+There are two things to know:
+
+- **The page takes the size as good play.** The bettor picks the best hands for it, including bluffs. If you know that somebody only bets this much with strong hands, fold more than the page says.
+- **A size that good players almost never use** (less than 0.5% of the time) is marked as a rough guess, because the few hands that take it say little about a real opponent.
+
 **Is it right to solve a street again?** The new solve starts from the hands both players would have if they played the last solve exactly, with the same pot and stacks. With the same sizes it must therefore give about the same value, and it does. In a 4-bet pot on K♥7♦2♣ 5♠, after two checks, the big blind's EV is 8.0 bb in the flop solve and 8.9 bb when the turn is solved again with the same size, a difference of 1.7% of the pot. The flop solve is less exact on any one turn card, because its accuracy is measured over all of them. With all the sizes the EV is 8.4 bb. What it can't do is change the past: the flop strategy was worked out for one size on the turn, so a player might play the flop slightly differently when knowing about the other sizes.
 
 **Raises** (60% of the pot, once per street) are always allowed on the flop in these hands. This matters a lot. Button against big blind on K♥7♦2♣, solved with the same ranges and one bet size per street (33%, 75%, 75%) to about 0.5% of the pot:
@@ -242,9 +264,9 @@ At 10 bb with no antes, the solver gives the well-known equilibrium: the small b
 
 ## The preflop table
 
-[`src/engine/table.js`](../src/engine/table.js) · [`tools/table-solver.mjs`](../tools/table-solver.mjs) · [`tools/build_table.mjs`](../tools/build_table.mjs)
+[`src/engine/table.js`](../src/engine/table.js) · [`src/engine/table-solver.js`](../src/engine/table-solver.js) · [`tools/build_table.mjs`](../tools/build_table.mjs)
 
-Before the flop, the Solver page covers all six seats. It has 16,137 decisions, so it is solved in advance and the page only looks up the answer.
+Before the flop, the Solver page covers all six seats. It has 16,137 decisions, so it is solved in advance and the page only looks up the answer. Only [a raise of another size](#a-raise-of-another-size) is solved on your computer.
 
 **The rules.** 100 bb each, no antes, no limping. The first raise is to 2.5 bb (3 bb from the small blind). A 3-bet is 3 times the raise in position and 4.5 times out of position, a 4-bet is 2.2 or 2.6 times, plus one more bet for every caller. After a 4-bet the only raise left is all-in. At most three players see a flop, but an all-in can always be called.
 
@@ -273,6 +295,36 @@ Folded players' cards are ignored, which slightly changes what the players behin
 
 No published charts are used, and nothing was adjusted to match one.
 
+### A raise of another size
+
+[`src/solver/table-worker.js`](../src/solver/table-worker.js)
+
+The table knows one size for every raise. When you type another one, the page builds the part of the table that follows it and solves that part in a thread of its own. Everyone starts with the hands they have at that point, the raiser picks the hands for your size, and all answers have the usual sizes: 3 times the raise, 4.5 times, and so on.
+
+| Button raises to | Button raises | Big blind folds | Calls | 3-bets |
+|---|---|---|---|---|
+| 2 bb | 46.7% | 26.8% | 57.2% | 16.0% |
+| 2.5 bb (table) | 49.0% | 48.0% | 36.2% | 15.8% |
+| 3 bb | 45.3% | 60.2% | 24.8% | 15.0% |
+| 4 bb | 39.1% | 74.5% | 12.9% | 12.6% |
+| 5 bb | 35.1% | 80.7% | 8.4% | 10.9% |
+
+The big blind's numbers are within 0.2 points of a solve with eight times as many rounds. Four things make it fast enough for a page:
+
+- **It begins with the table's answers** to the usual size, instead of from nothing.
+- **Lines that come up less than once in 10,000 hands** are worked on every 16th round only.
+- **Fewer rounds where the part is bigger:** 1,500 after a button raise, 200 after a raise from the first seat.
+- **Counting the cards a range leaves for the others** is done with one sum for each rank, not hand by hand. A test checks that both ways give the same number.
+
+| First raise, to 4 bb | UTG | HJ | CO | BTN | SB |
+|---|---|---|---|---|---|
+| Decisions after it | 11,935 | 2,939 | 524 | 68 | 6 |
+| Time (Ryzen 7 9700X) | 8 s | 5 s | 2 s | 1 s | 0.2 s |
+
+With 200 rounds, the first seat is the least exact. Against a much longer solve of a raise to 4 bb from there, the next player's numbers are off by up to 2 points: 93.8% folds, 3.1% calls and 3.0% 3-bets, instead of 93.1%, 2.2% and 4.7%.
+
+The [bonuses](#where-the-bonuses-come-from) were measured with raises to 2.5 bb and 3-bets to 11.5 bb. After a much bigger raise there is less money behind, so they fit less well.
+
 ### Where the bonuses come from
 
 A hand's equity alone doesn't say what a flop is worth: the player in position wins more than that, and some hands play better than others. The table uses two kinds of bonus:
@@ -299,7 +351,7 @@ The measured ones come from one long run with the big blind against a 2.5 bb but
 - **Folding against calling is the uncertain part.** For 28% of the big blind's hands, the two are within 0.2 bb of each other, so a small change in what they win moves them between the two. Uncertainty is how much the answer moves when a sixth of the flops is left out.
 - **The bet sizes matter.** The flops were solved with 33% of the pot on the flop, 75% on the turn and 75% on the river, and no raises. Raises change how often players bet much more than how much they win: on K♥7♦2♣ the big blind wins 2.25 bb with raises on the flop, and 2.18 bb without.
 
-The page doesn't need any of this to run: the result is in [`tools/table-bonuses.json`](../tools/table-bonuses.json). The tool that measured it, Calibrate, was part of the app until version 3.4.0. [Its code](https://github.com/SolomonLoveOrange/poker-gto-lab/blob/448dec1/src/engine/calibrate.js) and [a full description](https://github.com/SolomonLoveOrange/poker-gto-lab/blob/448dec1/docs/how-it-works.md#calibrating-the-big-blind-model) are still in that version.
+The page doesn't need to measure anything: the result is in [`data/table-bonuses.json`](../data/table-bonuses.json). The tool that measured it, Calibrate, was part of the app until version 3.4.0. [Its code](https://github.com/SolomonLoveOrange/poker-gto-lab/blob/448dec1/src/engine/calibrate.js) and [a full description](https://github.com/SolomonLoveOrange/poker-gto-lab/blob/448dec1/docs/how-it-works.md#calibrating-the-big-blind-model) are still in that version.
 
 ## Equity calculator
 
@@ -326,6 +378,7 @@ Equity is how often a hand wins if nobody bets again. A tie counts as half a win
 | File | What it is | How to rebuild it |
 |---|---|---|
 | `data/equity169.json` | All-in equity for every pair of the 169 hand classes, ×10,000 (50,000 random runouts per matchup) | `python3 tools/build_equity_table.py` (needs a C compiler) |
-| `tools/table-bonuses.json` | What each hand wins after the flop beyond its equity, used to build the preflop table | Measured once, with version 3.4.0 ([how](#where-the-bonuses-come-from)) |
+| `data/table-bonuses.json` | What each hand wins after the flop beyond its equity, used to solve the preflop table | Measured once, with version 3.4.0 ([how](#where-the-bonuses-come-from)) |
 | `data/table6.bin` | Every hand's strategy at every decision of the preflop table, in steps of half a percent, compressed | `node tools/build_table.mjs` |
+| `data/three-way.bin` | How much of the pot each of three hands wins, for every three of the 169 hand classes, from 400 dealt boards, in steps of 2%, compressed. Loaded only for a preflop raise of another size | `node tools/build_table.mjs 0` |
 | `data/sample-hands.txt` | 400 sample hands played by simple bots, for the hand review demo | `python3 tools/gen_hands.py 400 1 > data/sample-hands.txt` |

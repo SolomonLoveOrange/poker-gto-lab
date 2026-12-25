@@ -1,7 +1,7 @@
-// Solves the six-handed preflop table and writes data/table6.bin.
-//   node tools/build_table.mjs [rounds]        (600 rounds take about 5 minutes on 8 cores)
+// Solves the six-handed preflop table and writes data/table6.bin and data/three-way.bin.
+//   node tools/build_table.mjs [rounds]        (600 rounds take about 5 minutes on 8 cores, 0 only writes three-way.bin)
 // 1. Deals random boards for every possible set of three hands, to get equities for pots with three players.
-// 2. Solves the table. Flop values use the bonuses in tools/table-bonuses.json, measured for the big blind against
+// 2. Solves the table. Flop values use the bonuses in data/table-bonuses.json, measured for the big blind against
 //    the button by solving 24 flops of each pot in 3 rounds, and used here for every pair of seats.
 // No published charts are used. The same input always gives the same file. Needs about 1 GB of memory.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -33,12 +33,13 @@ if (!isMainThread) {
   }
   parentPort.postMessage('done');
 } else {
-  const { setEquityTable } = await import('../src/engine/pushfold.js'), { SEATS, encodeTable } = await import('../src/engine/table.js'), { TableSolver } = await import('./table-solver.mjs');
+  const { setEquityTable } = await import('../src/engine/pushfold.js'), { SEATS, encodeTable } = await import('../src/engine/table.js'), { TableSolver, encodeThree } = await import('../src/engine/table-solver.js');
   setEquityTable(JSON.parse(readFileSync(at('data/equity169.json'), 'utf8')));
-  const rounds = +process.argv[2] || 600, t0 = performance.now(), secs = () => ((performance.now() - t0) / 1000).toFixed(0) + ' s', shared = new SharedArrayBuffer(4 * N ** 3), parts = Math.max(1, availableParallelism() - 2);
+  const rounds = +(process.argv[2] ?? 600), t0 = performance.now(), secs = () => ((performance.now() - t0) / 1000).toFixed(0) + ' s', shared = new SharedArrayBuffer(4 * N ** 3), parts = Math.max(1, availableParallelism() - 2);
   await Promise.all(Array.from({ length: parts }, (_, part) => new Promise((ok, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { shared, part, parts } }); w.on('error', no); w.on('exit', ok); })));
-  console.log(`three-player equities: ${secs()}`);
-  const { srp, '3bet': threeBet } = JSON.parse(readFileSync(at('tools/table-bonuses.json'), 'utf8')), s = new TableSolver({ measured: { srp, '3bet': threeBet }, three: new Float32Array(shared) });
+  const three = gzipSync(encodeThree(new Float32Array(shared)), { level: 9 }); writeFileSync(at('data/three-way.bin'), three);
+  console.log(`three-player equities: ${secs()}, ${(three.length / 1e6).toFixed(2)} MB`); if (!rounds) process.exit();
+  const { srp, '3bet': threeBet } = JSON.parse(readFileSync(at('data/table-bonuses.json'), 'utf8')), s = new TableSolver({ measured: { srp, '3bet': threeBet }, three: new Float32Array(shared) });
   const show = (n, a) => { const r = s.r[n.ver[n.player]]; let w = 0, x = 0; for (let h = 0; h < N; h++) { w += r[h] * CLASS_SIZE[h]; x += r[h] * CLASS_SIZE[h] * n.now[a * N + h]; } return (100 * x / w).toFixed(1); };
   for (let done = 0; done < rounds;) {
     const k = Math.min(rounds - done, Math.ceil(rounds / 4)); s.iterate(k); done += k; const c = s.check(), opens = []; for (let n = s.t.root; opens.length < 5; n = n.children[0]) opens.push(show(n, 1));

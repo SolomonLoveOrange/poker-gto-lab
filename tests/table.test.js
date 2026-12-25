@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { CLASS_SIZE, classIdByName, classWeights, parseRange } from '../src/engine/poker.js';
-import { MAX_WAY, SEATS, STACK, buildTable, chance, decodeTable, encodeTable, rangesAt } from '../src/engine/table.js';
+import { MAX_WAY, SEATS, STACK, buildTable, chance, decodeTable, encodeTable, leastRaise, rangesAt } from '../src/engine/table.js';
 import { DEFAULT_RFI } from '../src/open-charts.js';
-import { TableSolver } from '../tools/table-solver.mjs';
-import { loadEquityTable } from './helpers.js';
+import { TableSolver, decodeThree, encodeThree, raiseTree, solveRaise } from '../src/engine/table-solver.js';
+import { loadEquityTable, readData } from './helpers.js';
 
 loadEquityTable();
-const N = 169, tree = buildTable();
+const N = 169, tree = buildTable(), unzip = name => new Uint8Array(gunzipSync(readFileSync(new URL(`../data/${name}`, import.meta.url)))), solved = decodeTable(buildTable(), unzip('table6.bin'));
 const walk = (n, ...labels) => labels.reduce((x, l) => { const a = x.actions.findIndex(q => q.label.startsWith(l)); assert.ok(a >= 0, `${SEATS[x.player]} can ${l}`); return x.children[a]; }, n);
 const share = (w, f = () => 1) => { let s = 0, t = 0; w.forEach((x, h) => { s += x * CLASS_SIZE[h] * f(h); t += x * CLASS_SIZE[h]; }); return s / t; };
 
@@ -64,7 +64,7 @@ test('three-player pots share out exactly one pot', () => {
 });
 
 test('the ranges the page loads are complete and make sense', () => {
-  const file = readFileSync(new URL('../data/table6.bin', import.meta.url)), t = decodeTable(buildTable(), new Uint8Array(gunzipSync(file))), id = classIdByName;
+  const file = readFileSync(new URL('../data/table6.bin', import.meta.url)), t = solved, id = classIdByName;
   assert.ok(file.length < 1.5e6, `${file.length} bytes`);
   for (const n of t.nodes) for (let h = 0; h < N; h++) { let left = 1; for (let a = 0; a < n.actions.length; a++) { const x = chance(n, a, h); assert.ok(x >= 0 && x <= 1); left -= x; } assert.ok(Math.abs(left) < 1e-9); }
   const opens = []; for (let n = t.root, p = 0; p < 5; p++, n = n.children[0]) { opens.push(share(new Float64Array(N).fill(1), h => chance(n, 1, h))); assert.equal(chance(n, 1, id('AA')), 1); if (p < 3) assert.equal(chance(n, 1, id('72o')), 0); }
@@ -72,4 +72,51 @@ test('the ranges the page loads are complete and make sense', () => {
   // follow every line that comes up at least once in 10,000 hands: aces never fold
   const visit = (n, often) => { if (n.type !== 'node' || often < 1e-4) return; const r = rangesAt(n)[n.player]; if (r[id('AA')] > 0.05) assert.ok(chance(n, 0, id('AA')) < 0.03, 'aces fold'); n.children.forEach((c, a) => visit(c, often * share(r, h => chance(n, a, h)))); };
   visit(t.root, 1);
+});
+
+// ---------------- a raise of any size ----------------
+const mix = n => { const r = rangesAt(n)[n.player]; return n.actions.map((_, a) => share(r, h => chance(n, a, h))); };
+const extra = () => { const { srp, '3bet': threeBet } = JSON.parse(readData('data/table-bonuses.json')); return { measured: { srp, '3bet': threeBet }, three: decodeThree(unzip('three-way.bin')) }; };
+
+test('the smallest raise follows the rules', () => {
+  const least = (...l) => leastRaise(walk(tree.root, ...l));
+  assert.equal(least(), 2); assert.equal(least('Fold', 'Fold', 'Fold', 'Fold'), 2, 'also for the small blind');
+  assert.equal(least('Raise to 2.5'), 4, '2.5 is 1.5 more than the blind'); assert.equal(least('Raise', 'Fold', '3-bet to 7.5'), 12.5);
+});
+
+test('after a raise of another size, the table goes on by the same rules', () => {
+  const at = walk(solved.root, 'Fold', 'Fold', 'Fold'), { t, job } = raiseTree(at, 4.25); decodeTable(t, solveRaise(job, {}, undefined, 20)); const bb = walk(t.root, 'Raise to 4.25', 'Fold');
+  assert.deepEqual(t.root.actions.map(a => a.label), ['Fold', 'Raise to 4.25'], 'only that size');
+  assert.deepEqual(bb.actions.map(a => a.label), ['Fold', 'Call 3.25', '3-bet to 19'], 'the answers have the usual sizes: 4.5 times the raise'); assert.equal(leastRaise(bb), 7.5);
+  assert.deepEqual([walk(bb, 'Call').type, walk(bb, 'Call').pot], ['flop', 9]);
+  const again = raiseTree(bb, 12).t; assert.deepEqual(again.root.actions.map(a => a.label), ['Fold', 'Call 3.25', '3-bet to 12']); assert.equal(walk(again.root, '3-bet').actions[2].label, '4-bet to 26.5');
+  for (const e of again.ends) if (e.type !== 'win') assert.equal(new Set(e.alive.map(p => e.c[p])).size, 1);
+  assert.deepEqual(raiseTree(bb, STACK).t.root.actions.map(a => a.kind), ['fold', 'call', 'allin']);
+  // whoever acted before keeps the hands they have at that point
+  const cut = walk(solved.root, 'Raise', 'Fold', 'Fold'), three = raiseTree(cut, 9).t; assert.deepEqual(rangesAt(three.root), rangesAt(cut));
+});
+
+test('solving the usual size again gives the answers of the table', () => {
+  const at = walk(solved.root, 'Fold', 'Fold', 'Fold'), data = extra(), solve = to => { const { t, job } = raiseTree(at, to); return decodeTable(t, solveRaise(job, data, undefined, 600)); };
+  const usual = solve(2.5), big = solve(5), table = mix(at), again = mix(usual.root); assert.ok(Math.abs(table[1] - again[1]) < 0.01, `${again}`);
+  const answers = (n, ...l) => mix(walk(n, 'Raise', 'Fold', ...l)); let was = answers(at);
+  answers(usual.root).forEach((x, a) => assert.ok(Math.abs(x - was[a]) < 0.02, `big blind: ${x} vs ${was[a]}`));
+  const now = answers(big.root); assert.ok(now[0] > was[0] + 0.2 && now[1] < was[1] / 3, `twice the price, so the big blind folds far more: ${now} vs ${was}`);
+  assert.ok(Math.abs(now[0] - 0.806) < 0.03, 'as in a solve that ran ten times as long');
+});
+
+test('the equities for three players are complete', () => {
+  const bytes = unzip('three-way.bin'), T = decodeThree(bytes), at = (a, b, c) => T[(classIdByName(b) * N + classIdByName(c)) * N + classIdByName(a)];
+  assert.throws(() => decodeThree(bytes.subarray(1)), /not complete/);
+  for (let i = 0; i < N; i += 3) for (let j = 0; j < N; j += 2) for (let k = 0; k < N; k++) {
+    const a = T[(j * N + k) * N + i], b = T[(i * N + k) * N + j], c = T[(i * N + j) * N + k];
+    if (a < 0) assert.ok(b < 0 && c < 0); else assert.ok(b >= 0 && c >= 0 && Math.abs(a + b + c - 1) < 0.045, `${i} ${j} ${k}: ${a} ${b} ${c}`);
+  }
+  assert.ok(Math.abs(at('AA', 'KK', 'QQ') - 0.67) < 0.05, `${at('AA', 'KK', 'QQ')}`); assert.ok(Math.abs(at('AKs', 'AKs', 'AKs') - 1 / 3) < 0.05); assert.equal(at('AA', 'AA', 'AA'), -1, 'six aces do not exist');
+  const again = decodeThree(new Uint8Array(encodeThree(T).buffer)); for (let i = 0; i < T.length; i += 7) assert.ok(Math.abs(T[i] - again[i]) < 0.045, 'and survive being saved again');
+});
+
+test('the short way to count what a range leaves for others is exact', () => {
+  const s = new TableSolver({ first: 4 }), w = Float64Array.from({ length: N }, (_, h) => ((h * 37) % 101) / 100), b = w.map((_, h) => Math.sin(h)), out = new Float64Array(N);
+  for (const times of [undefined, b]) { s.facing(w, out, times); for (let i = 0; i < N; i++) { let x = 0; for (let j = 0; j < N; j++) x += w[j] * (times ? times[j] : 1) * s.M0[j * N + i]; assert.ok(Math.abs(x - out[i]) < 1e-12); } }
 });
