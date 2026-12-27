@@ -2,7 +2,8 @@
 // part after a raise of an unusual size (see raiseTree).
 // Every player is updated in one pass over the tree. Two approximations: folded players' cards are ignored, and
 // postflop play is not solved. A flop's value is equity plus a bonus for position:
-//   - two players, single-raised or 3-bet pot: bonuses per hand measured from real flop solves (table-bonuses.json), if given;
+//   - two players, single-raised or 3-bet pot: bonuses per hand measured from real flop solves (table-bonuses.json), if given.
+//     A pot without a raise (someone limped) uses the ones of a single-raised pot;
 //   - two players otherwise: share = e + edge * e * (1 - e) for the player in position;
 //   - three players: equity against both opponents at once, plus the same fixed edge for the last player to act.
 // Three-player equities come from dealt hands (build_table.mjs), four or more from the equities against each opponent.
@@ -10,7 +11,7 @@ import { CLASS_SIZE as SIZE } from './poker.js';
 import { tables } from './pushfold.js';
 import { buildTable, chance, encodeTable, POST, rangesAt } from './table.js';
 
-const N = 169, KIND = { 1: 'srp', 2: '3bet' }, vec = n => new Float64Array(n), share = r => { let s = 0; for (let h = 0; h < N; h++) s += r[h] * SIZE[h]; return s / 1326; };
+const N = 169, KIND = { 0: 'srp', 1: 'srp', 2: '3bet' }, vec = n => new Float64Array(n), share = r => { let s = 0; for (let h = 0; h < N; h++) s += r[h] * SIZE[h]; return s / 1326; };
 // For `quick` solves (see raiseTree). Lines that come up less often than RARELY are only worked on every SKIP rounds. TRUST: how strongly to
 // hold on to the answers it begins with, in bb.
 const RARELY = 1e-4, SKIP = 16, TRUST = 0.5;
@@ -46,8 +47,9 @@ export function decodeThree(bytes) {
 
 export class TableSolver {
   // three: equity of i against j and k at [(j*N + k)*N + i] (-1 if impossible). lock(node): fixed strategy or null, for tests.
-  // typed: see buildTable. start: the range of every seat at that point. warm(node): a strategy to begin with (chances of actions x 169), or null.
-  constructor({ edge = 0.4, measured = {}, three = null, lock = null, first = 0, typed = null, start = null, warm = null, quick = false } = {}) {
+  // typed: see buildTable. start: the range of every seat at that point. fixed: how the first player plays at that point (chances of
+  // actions x 169), if that is given and not to be solved. warm(node): a strategy to begin with (chances of actions x 169), or null.
+  constructor({ edge = 0.4, measured = {}, three = null, lock = null, first = 0, typed = null, start = null, fixed = null, warm = null, quick = false } = {}) {
     const { EQ, PAIRS } = tables(), t = this.t = buildTable({ first, typed }), V = t.versions;
     Object.assign(this, { edge, measured, three, lock, quick, full: warm ? 1 : 9, it: 0, active: t.nodes });
     // [j*N+i], for a player who holds i: the chance of facing j, the same x equity, and x e(1-e)
@@ -60,6 +62,7 @@ export class TableSolver {
     this.r = Array.from({ length: V }, () => vec(N)); this.A = Array.from({ length: V }, () => null); this.B = []; this.C = []; this.D = [];
     this.gone = vec(V).fill(-1);                                       // versions that folded: how often that happened
     for (let p = 0; p < 6; p++) { if (start) this.r[p].set(start[p]); else this.r[p].fill(1); this.A[p] = vec(N).fill(1); if (t.root.folded[p]) this.gone[p] = 1; }
+    if (fixed) t.root.fixed = fixed;
     this.often = vec(V).fill(1); this.base = this.r.slice(0, 6).map(r => share(r));
     for (const n of t.nodes) {
       const k = n.actions.length; n.regret = vec(k * N); n.sum = vec(k * N); n.now = vec(k * N); n.anyway = vec(k * N).fill(1 / k); n.mass = vec(N); n.warm = warm?.(n) || null; n.t = n.warm ? 10 : 0;
@@ -78,7 +81,7 @@ export class TableSolver {
     if (start) for (let p = 0; p < 6; p++) if (!t.root.folded[p]) this.spread(p);
   }
   strategy(n, avg) {
-    const L = this.lock?.(n) || n.warm, out = n.now, k = n.actions.length; if (L) { out.set(L); return out; }
+    const L = this.lock?.(n) || n.fixed || n.warm, out = n.now, k = n.actions.length; if (L) { out.set(L); return out; }
     for (let h = 0; h < N; h++) {
       let src = avg ? n.sum : n.regret, tot = 0; for (let a = 0; a < k; a++) if (src[a * N + h] > 0) tot += src[a * N + h];
       if (avg && !(tot > 0)) { src = n.regret; for (let a = 0; a < k; a++) if (src[a * N + h] > 0) tot += src[a * N + h]; } // a hand that never gets here: what it would do now
@@ -179,7 +182,7 @@ export class TableSolver {
       let f = 1; for (let q = 0; q < 6; q++) if (n.folded[q]) f *= this.gone[n.ver[q]]; m.fill(f);
       for (let q = 0; q < 6; q++) if (q !== p && !n.folded[q]) { const A = this.A[n.ver[q]]; for (let i = 0; i < N; i++) m[i] *= A[i]; }
       const paid = n.c[p], val = n.children.map((c, a) => (n.actions[a].kind === 'fold' ? m.map(x => -paid * x) : c.v[p]));
-      if (mode === 'best' && !this.lock?.(n)) { for (let i = 0; i < N; i++) { let b = -Infinity; for (let a = 0; a < k; a++) if (val[a][i] > b) b = val[a][i]; out[i] = b; } continue; }
+      if (mode === 'best' && !this.lock?.(n) && !n.fixed) { for (let i = 0; i < N; i++) { let b = -Infinity; for (let a = 0; a < k; a++) if (val[a][i] > b) b = val[a][i]; out[i] = b; } continue; }
       out.fill(0); for (let a = 0; a < k; a++) { const u = val[a]; for (let i = 0; i < N; i++) out[i] += s[a * N + i] * u[i]; }
       if (mode !== 'cfr') continue;
       const me = this.r[n.ver[p]];

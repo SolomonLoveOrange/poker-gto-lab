@@ -55,7 +55,7 @@ The two parts are solved separately, so they are not one equilibrium: before the
 
 **Bet sizes.** Both players can bet 33, 50, 75, 100, 125 or 150% of the pot. The problem is memory: every size makes a new branch, and each branch goes on over 49 turn cards and 48 river cards. All six sizes on all three streets would need far more than a browser has. So the page splits the work:
 
-- **On the flop** you choose the sizes. The page starts with as many as fit your memory limit and solve in about two minutes. A player who only called before the flop gets one size for betting first, because that player rarely does. In this solve, the turn and river have one size, 75%. More flop sizes cost time but often change little: button against big blind on K♥7♦2♣, the big blind's EV is 2.25 bb with two sizes and 2.25 bb with all six.
+- **On the flop** you choose the sizes. The page starts with as many as fit your memory limit and solve in about two minutes. A player who only called a raise before the flop gets one size for betting first, because that player rarely does. If nobody raised, both players get all sizes. In this solve, the turn and river have one size, 75%. More flop sizes cost time but often change little: button against big blind on K♥7♦2♣, the big blind's EV is 2.25 bb with two sizes and 2.25 bb with all six.
 - **On the turn** all six sizes are there. Only one turn card has to be solved, so this needs little memory. The river inside this solve has one size, 75%.
 - **On the river** all six sizes are there too.
 
@@ -321,9 +321,9 @@ At 10 bb with no antes, the solver gives the well-known equilibrium: the small b
 
 [`src/engine/table.js`](../src/engine/table.js) · [`src/engine/table-solver.js`](../src/engine/table-solver.js) · [`tools/build_table.mjs`](../tools/build_table.mjs)
 
-Before the flop, the Solver page covers all six seats. It has 16,137 decisions, so it is solved in advance and the page only looks up the answer. Only [a raise of another size](#a-raise-of-another-size) is solved on your computer.
+Before the flop, the Solver page covers all six seats. It has 16,137 decisions, so it is solved in advance and the page only looks up the answer. The same goes for [a limp](#a-limp). Only [a raise of another size](#a-raise-of-another-size) is solved on your computer.
 
-**The rules.** 100 bb each, no antes, no limping. The first raise is to 2.5 bb (3 bb from the small blind). A 3-bet is 3 times the raise in position and 4.5 times out of position, a 4-bet is 2.2 or 2.6 times, plus one more bet for every caller. After a 4-bet the only raise left is all-in. At most three players see a flop, but an all-in can always be called.
+**The rules.** 100 bb each, no antes. Nobody limps, unless [you say so](#a-limp). The first raise is to 2.5 bb (3 bb from the small blind). A 3-bet is 3 times the raise in position and 4.5 times out of position, a 4-bet is 2.2 or 2.6 times, plus one more bet for every caller. After a 4-bet the only raise left is all-in. At most three players see a flop, but an all-in can always be called.
 
 **Solving.** Discounted CFR over the 169 hand classes, for all six players at once. With more than two players, CFR has no guarantee of reaching a perfect equilibrium, so the build script measures the result instead: how much each seat could still gain by playing perfectly against the others.
 
@@ -380,6 +380,53 @@ With 200 rounds, the first seat is the least exact. Against a much longer solve 
 
 The [bonuses](#where-the-bonuses-come-from) were measured with raises to 2.5 bb and 3-bets to 11.5 bb. After a much bigger raise there is less money behind, so they fit less well.
 
+### A limp
+
+[`tools/build_limps.mjs`](../tools/build_limps.mjs)
+
+To limp is to call 1 bb as the first player in. The table itself has no limps, to keep it small. But many real players do it, so you can type 1 in the size box. A limp always costs the same, so its answers are solved in advance: 21,173 decisions, for a limp from each of the five seats after everyone before it folded.
+
+**The rules.** The players behind can fold, call 1 bb or raise. The big blind can check. A raise is to 4 bb over one limper and 5 bb over two, plus 1 bb if a limper acts later after the flop. From there on, everything goes by the rules of the table. With the big blind, at most three players see a flop, so there is room for one more call.
+
+**Which hands does a limper have?** This matters more than anything else here, and no solver can know it. So there are two kinds to choose from:
+
+- **Weaker hands, and raises the best.** This player limps with the hands the button would open, but not with those that are good enough to raise from the first seat. That is 31.5% of hands, from any seat. It is what many casual players do. Both ranges come from the table itself.
+- **Every good hand, even aces.** This player never raises first and picks the best hands to limp with. The solver finds them, like it does for a raise of another size.
+
+How often the players behind raise, if everyone between them and the limper folds:
+
+| Who limps | Hands they limp | HJ | CO | BTN | SB | BB |
+|---|---|---|---|---|---|---|
+| UTG, weaker hands | 31.5% | 17.5% | 23.7% | 41.0% | 24.0% | 27.5% |
+| UTG, every good hand | 13.8% | 3.1% | 4.2% | 5.5% | 6.5% | 3.0% |
+| BTN, weaker hands | 31.5% | | | | 24.2% | 27.5% |
+| BTN, every good hand | 45.1% | | | | 14.7% | 11.8% |
+| SB, weaker hands | 31.5% | | | | | 89.7% |
+| SB, every good hand | 69.2% | | | | | 27.9% |
+
+Good players do limp from the small blind, with strong hands too. Against them, the second kind is the better choice.
+
+After the limp, both kinds play as well as they can. A real limper may call raises more often than that.
+
+**How exact is it?** After 4,000 rounds, no player could gain more than 0.0054 bb a hand by playing differently, with the limper's hands as given.
+
+**What a flop is worth.** With two players, a limped flop uses the measured bonuses of a single-raised pot. To check this, limped flops were solved with real ranges and compared with both estimates that the table has. The table shows the typical miss per hand:
+
+| Pot | Flops | Player | Fixed edge | Bonus of a raised pot |
+|---|---|---|---|---|
+| Button limps, big blind checks (2.5 bb) | 24 | Big blind | 0.155 bb | **0.051 bb** |
+| | | Button | 0.244 bb | **0.093 bb** |
+| Small blind limps, big blind checks (2 bb) | 24 | Small blind | 0.302 bb | **0.155 bb** |
+| | | Big blind | 0.234 bb | **0.222 bb** |
+| UTG limps with weaker hands, big blind checks (2.5 bb) | 12 | Big blind | 0.161 bb | **0.108 bb** |
+| | | UTG | 0.178 bb | **0.147 bb** |
+| UTG limps with weaker hands and calls the button's raise (9.5 bb) | 12 | UTG | 0.715 bb | **0.353 bb** |
+| | | Button | 1.005 bb | **0.510 bb** |
+
+The small blind's limp is the weakest spot: there the estimate gives the small blind 49% of the pot, and the solved flops 55%.
+
+After the flop, a limped pot has much money behind for its size. With three players, planning raises on the flop often needs 5 to 7 GB, more than the usual limit. The page then leaves them out and says so.
+
 ### Where the bonuses come from
 
 A hand's equity alone doesn't say what a flop is worth: the player in position wins more than that, and some hands play better than others. The table uses two kinds of bonus:
@@ -435,5 +482,6 @@ Equity is how often a hand wins if nobody bets again. A tie counts as half a win
 | `data/equity169.json` | All-in equity for every pair of the 169 hand classes, ×10,000 (50,000 random runouts per matchup) | `python3 tools/build_equity_table.py` (needs a C compiler) |
 | `data/table-bonuses.json` | What each hand wins after the flop beyond its equity, used to solve the preflop table | Measured once, with version 3.4.0 ([how](#where-the-bonuses-come-from)) |
 | `data/table6.bin` | Every hand's strategy at every decision of the preflop table, in steps of half a percent, compressed | `node tools/build_table.mjs` |
+| `data/limps-weak.bin`, `data/limps-all.bin` | The same for every decision after a [limp](#a-limp), for the two kinds of limper. Loaded when somebody limps | `node tools/build_limps.mjs` |
 | `data/three-way.bin` | How much of the pot each of three hands wins, for every three of the 169 hand classes, from 400 dealt boards, in steps of 2%, compressed. Loaded only for a preflop raise of another size | `node tools/build_table.mjs 0` |
 | `data/sample-hands.txt` | 400 sample hands played by simple bots, for the hand review demo | `python3 tools/gen_hands.py 400 1 > data/sample-hands.txt` |

@@ -25,7 +25,7 @@ Study push/fold with ICM, practise against the solver and review your own hands.
 
 | Tool | What it does |
 |---|---|
-| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Two or three players can see the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot, and a box for any other size that somebody bets. Pick your two cards, or click a hand in the grid and then its suits, to see what to do. If one action is clearly best, the page says so. If it is close, **Random** rolls for you, as often as the solver plays each action. |
+| 🎯 **Solver** | One hand on one page, from the first preflop decision to the river. Pick what each of the six players does, deal the flop, turn and river, and see how every hand should play at each step, with its EV and equity after the flop. Two or three players can see the flop. Bets of 33, 50, 75, 100, 125 and 150% of the pot, and a box for any other size that somebody bets, or for a limp before the flop. Pick your two cards, or click a hand in the grid and then its suits, to see what to do. If one action is clearly best, the page says so. If it is close, **Random** rolls for you, as often as the solver plays each action. |
 | 🧩 **Your own spots** | Set up any flop, turn or river spot: board, ranges, pot, stacks and the bet sizes each player may use. Save spots to open them again. |
 | ⚡ **Solves on your graphics card** | A flop takes seconds with WebGPU. Without a fast graphics card, the same solve runs on all your CPU cores. You choose the accuracy, time limit and memory limit. |
 | ♠️ **Push/fold + ICM** | Which hands go all-in from each seat with a short stack, and which hands call, in chip EV or with ICM for bubbles, final tables and Sit & Gos. |
@@ -76,7 +76,7 @@ In **VS Code**, install the *Live Server* extension, then right-click `index.htm
 - **Processor:** without a fast graphics card, the first street stays on a coordinator thread, and later streets are split by card across helper threads. The result is identical to solving on one thread.
 - **Memory:** the tree's size is worked out before solving, so the page can show what a spot needs and refuse spots that don't fit your limit.
 - **Push/fold:** CFR+ over the 169 hand classes with a precomputed all-in equity table, for chip EV or ICM (Malmuth–Harville). From the earlier seats, up to two players can call.
-- **Before the flop:** the answers for the six-player table are solved in advance. All-ins use exact equity, and pots that reach the flop are shared by equity plus a bonus for position, measured per hand by solving a sample of flops.
+- **Before the flop:** the answers for the six-player table are solved in advance. All-ins use exact equity, and pots that reach the flop are shared by equity plus a bonus for position, measured per hand by solving a sample of flops. Hands where somebody limps are solved in advance too.
 - **Three players after the flop:** the same method, with pairs of opponents' hands counted by sums instead of one by one. Once somebody folds, the next street is a normal solve for two.
 - **Any other bet size:** type it, and the page solves the hand again from that decision on, with the hands both players have there.
 
@@ -145,7 +145,7 @@ poker-gto-lab/
 npm test
 ```
 
-Runs 95 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
+Runs 98 tests with Node's built-in test runner (Node 22 or newer). No packages to install. Among other things, they check that:
 
 - the hand evaluator ranks every category correctly;
 - the solver reaches the textbook answer of a classic river toy game;
@@ -155,6 +155,7 @@ Runs 95 tests with Node's built-in test runner (Node 22 or newer). No packages t
 - cards that are solved once for several suits really play the same, and every number on the graphics card has its own place;
 - the six-handed table gives the same answer as a separate two-player solver when only two players take part;
 - solving a preflop raise of the usual size again gives the answers of the table, and a bet that you type gives the same answers as a normal solve with that size;
+- after a limp, the others have the right choices, the stored answers match a new solve, and everyone raises more often against a limper with weaker hands;
 - one hand can be played from the first decision to a showdown, with the right pot, stacks and ranges at every step;
 - all 713 pots with two players and all 1,004 with three carry the right numbers to the flop, and the usual ones fit in memory;
 - solving the turn or river again gives both players the same hands and nearly the same value as before;
@@ -174,12 +175,13 @@ Tests run automatically on every push with GitHub Actions. The programs on the g
 
 These limits are there by design:
 
-- **The preflop table has fixed rules:** six players, 100 bb each, no antes, no limping, one raise size per step, and at most three players see a flop. You can type another size for any raise, but the answers to it use the table's sizes.
+- **The preflop table has fixed rules:** six players, 100 bb each, no antes, one raise size per step, and at most three players see a flop. You can type another size for any raise, but the answers to it use the table's sizes.
+- **A limp has two kinds of limper to choose from**, because the best answer depends on which hands somebody limps with. Real players differ more than that, so [read what each one means](docs/how-it-works.md#a-limp).
 - **Its ranges are approximate.** Play after the flop is estimated, using results measured for the button and big blind for every pair of seats. Use them to learn the shape of each range, not exact percentages. Two known weak spots: players facing a 3-bet probably go all-in too often instead of making a 4-bet, and pots with three players are the least certain.
 - **Pots with three players are less certain.** No solver can promise perfect play with three: the page measures how much each player could still win by changing only their own strategy. Cards that two opponents can't both hold are partly estimated, which costs up to about 0.1 bb. The flop solve leaves out bets on the river unless you turn them on, and the two callers get one bet size on the flop. [More about this](docs/how-it-works.md#three-players-after-the-flop).
 - **Three players only in hands from the preflop table.** Your own spots, Practice and Hand review are for two players.
 - **The flop solve plays the turn and river with one bet size**, 75% of the pot. More would need far more memory than a browser has. The turn and river are solved again with all six sizes when you deal them (three on the turn if three players are in and you have no good graphics card), but the flop strategy itself doesn't know about the extra ones.
-- **A player who only called before the flop gets one size for betting first on the flop.** The other player gets every size you choose. With three players, only the last raiser does. In a spot you set up yourself, you choose the sizes for both players.
+- **A player who only called a raise before the flop gets one size for betting first on the flop.** The other player gets every size you choose. With three players, only the last raiser does, or the last to act if nobody raised. In a spot you set up yourself, you choose the sizes for both players.
 - **There are six bet sizes**, 33, 50, 75, 100, 125 and 150% of the pot. Raises are always 60% of the pot, once per street. For a bet or raise of another size, use the box: the answers to it use these sizes again.
 - **A size that you type is taken as good play.** The page assumes that the player picks the best hands for that size. Somebody who only bets that much with strong hands should get more folds than the page says. A size that good players almost never use is marked as a rough guess.
 - **Fast flops need a graphics card and a browser with WebGPU**, such as a recent Chrome or Edge. Only one card, an RTX 5060 Ti, was tested. Everything else works the same without one, but a flop can take minutes.

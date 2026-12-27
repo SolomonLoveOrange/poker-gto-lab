@@ -4,12 +4,12 @@
 // river are then solved again when their card is dealt: that is quick, and leaves room for more bet sizes. Someone who has
 // folded by then is left out of it.
 import { CATEGORY, CLASS_COMBOS, CLASS_NAMES, CLASS_SIZE, COMBOS, COMBO_INDEX, categoryOf, classOf, classWeights, comboStr, evalHand, parseCard, parseRange } from '../engine/poker.js';
-import { SEATS, STACK, chance, flopSpot, leastRaise, rangesAt } from '../engine/table.js';
+import { LIMP, SEATS, STACK, canLimp, chance, flopSpot, leastRaise, rangesAt } from '../engine/table.js';
 import { raiseTree } from '../engine/table-solver.js';
 import { SolverClient } from '../solver/client.js';
 import { $, $$, actionColors, actionStyle, advice, cardHTML, combosOf, drawGrid, esc, num, pct, pickCard } from './common.js';
 import { BET_SIZES, cardKnown, cost, fewSizes, fill, findCard, flopSizes, gb, initSetup, laterSizes, learnSpeed, memoryFor, onSettings, openForm, pickButtons, setMemory, solverSettings, spotJob, submit, texts } from './setup.js';
-import { answerRaise, loadTable, stopRaise } from './table-file.js';
+import { answerRaise, loadLimps, loadTable, stopRaise } from './table-file.js';
 import { local } from '../storage.js';
 
 const RARE = 0.005;                                      // an action taken less often than this is called rare
@@ -115,7 +115,7 @@ function nextSpot(card) {
 }
 
 function newHand() { hands = {}; go([]); }
-function go(next) { steps = next; pinned = hover = null; picked = []; render(); }
+function go(next) { steps = next; pinned = hover = null; picked = []; return render(); }
 // Draws the current step. After the flop it first needs the spot solved, and then the solver's report on this step.
 async function render() {
   const part = waiting(); if (working && working.part !== part) { stopRaise(); working = null; }
@@ -151,6 +151,28 @@ function typeRaise(n, to) {
   if (!parts.has(n)) parts.set(n, new Map());
   const all = parts.get(n); if (!all.has(to)) all.set(to, raiseTree(n, to));
   const part = all.get(to), root = part.t.root; go([...steps, { k: 'pre', n: root, a: root.actions.length - 1, part }]);
+}
+// Calling 1 bb as the first one in is always the same, so its answers are ready-made too. They depend a lot on the hands that a player limps
+// with, so there are two kinds of limper to choose from (see LIMPERS in engine/table.js).
+const LIMPS_WITH = { weak: 'weaker hands, and raises the best', all: 'every good hand, even aces' }, limpAt = () => steps.findIndex(s => s.k === 'pre' && s.n.actions[s.a].label === 'Limp');
+let limper = local.get('limper', 'weak'); if (!LIMPS_WITH[limper]) limper = 'weak';
+async function limpRoot(kind, seat, say) {
+  const mine = seq; say.className = 'small mute'; say.textContent = 'Loading…';
+  try { const { root } = (await loadLimps(table, kind))[seat]; return mine === seq ? root : null; }
+  catch (e) { if (mine === seq) { say.className = 'small neg'; say.textContent = `The answers to a limp could not be loaded. ${e.message}`; } return null; }
+}
+async function typeLimp(n) { const root = await limpRoot(limper, n.player, $('#hdOwnSay')); if (root) go([...steps, { k: 'pre', n: root, a: 1 }]); }
+// The same hand against the other kind of limper, up to the first size that you typed
+async function setLimper(kind) {
+  const i = limpAt(), root = await limpRoot(kind, steps[i].n.player, $('#hdLimp span:last-child')); if (!root) return;
+  limper = kind; local.set('limper', kind); const next = [...steps.slice(0, i), { k: 'pre', n: root, a: 1 }];
+  for (const s of steps.slice(i + 1)) { if (s.part) break; const { n, a } = next.at(-1); next.push({ k: 'pre', n: n.children[a], a: s.a }); }
+  await go(next); $('#hdLimp [aria-pressed=true]')?.focus();
+}
+function drawLimper(pot) {
+  const el = $('#hdLimp'), i = pot ? -1 : limpAt(); el.hidden = i < 0; if (i < 0) return;
+  el.innerHTML = `<span class="mute">${SEATS[steps[i].n.player]} limps with</span>${Object.entries(LIMPS_WITH).map(([k, text]) => `<button type="button" class="ghost sm" data-x="${k}" aria-pressed="${k === limper}">${text}</button>`).join('')}<span role="status"></span>`;
+  $$('button', el).forEach(b => b.onclick = () => { if (b.dataset.x !== limper) setLimper(b.dataset.x); });
 }
 async function workOut(part) {
   const mine = working = { part, share: 0 };
@@ -196,6 +218,7 @@ function drawTop() {
   drawSeats(pot, node, rep?.type === 'player' ? rep.who[rep.player] : null); drawBoard(pot); drawCrumbs(pot);
   const before = own() ? [] : steps.filter(s => s.k === 'pre');
   $('#hdRare').hidden = !(before.some(s => (!s.part || s.part.done) && mix(s.n, rangesAt(s.n)[s.n.player])[s.a] < RARE) || steps.some(s => s.k === 'act' && s.often != null && s.often < RARE));
+  drawLimper(pot);
   const rough = solved && rep && solved.expl > solverSettings().target;
   $('#hdRough').hidden = !rough && !(rep && stage.spot.rough);
   if (!rough) $('#hdRough').textContent = 'An earlier street of this hand was not solved to the end, so these ranges are a rough guess.';
@@ -271,7 +294,7 @@ function tableDecision(n) {
   const name = SEATS[n.player], range = rangesAt(n)[n.player], total = combosOf(range), lost = total < 0.5;   // lost: nobody gets here, so show what every hand would do
   const w = lost ? new Float64Array(169).fill(1) : range;
   return { name, seat: n.player, actions: n.actions, often: mix(n, w), classes: Array.from(w, (x, h) => ({ w: x, p: n.actions.map((_, a) => chance(n, a, h)) })), act: a => go([...steps, { k: 'pre', n, a }]),
-    own: n.bet < STACK && { least: leastRaise(n), most: STACK, bet: n.bet, to: n.actions.map((a, i) => (a.kind === 'raise' || a.kind === 'allin' ? n.children[i].c[n.player] : 0)), go: to => typeRaise(n, to) },
+    own: n.bet < STACK && { least: leastRaise(n), limp: canLimp(n), most: STACK, bet: n.bet, to: n.actions.map((a, i) => (a.kind === 'raise' || a.kind === 'allin' || (!n.level && a.kind !== 'fold') ? n.children[i].c[n.player] : 0)), go: to => (to === LIMP ? typeLimp(n) : typeRaise(n, to)) },
     info: `pot ${num(n.pot, 1)} bb${lost ? ' · showing every hand' : total < 1325 ? ` · ${name} has ${pct(total / 1326, total < 66 ? 1 : 0)} of hands here` : ''}${n.full ? ' · three players are already in, so calling is not possible' : ''}` };
 }
 function solvedDecision(pot) {
@@ -318,17 +341,18 @@ function drawDecision(d) {
   grid(); side();
 }
 // ---------------- a size that the solver doesn't use ----------------
-// d.own: { least, most, bet: the bet to raise, or 0, pot, to: what each usual action raises to, go(to): plays it, or returns false }
+// d.own: { least, most, limp: can this player call 1 bb as the first one in, bet: the bet to raise, or 0, pot, to: what each usual action
+// raises to, go(to): plays it, or returns false }
 function drawOwn(d) {
   const f = $('#hdOwn'), o = d.own; f.hidden = !o; if (!o) return;
   const box = $('input', f), say = $('#hdOwnSay'), verb = d.solved && !o.bet ? 'bets' : 'raises to', read = () => Math.min(o.most, Math.round(100 * parseFloat(box.value.trim().replace(',', '.'))) / 100);
-  $('label', f).innerHTML = `Another size: <b>${esc(d.name)}</b> ${verb}`; box.value = say.textContent = ''; say.className = 'small mute';
-  box.oninput = () => { const to = read(); say.className = 'small mute'; say.textContent = !(to > 0) ? '' : to >= o.most ? 'All-in' : verb === 'bets' ? `${pct(to / o.pot, 0)} of the pot` : o.bet > 1 ? `${num(to / o.bet, 1)} times the bet` : ''; };
+  $('label', f).innerHTML = `Another size: <b>${esc(d.name)}</b> ${verb}`; box.value = ''; say.textContent = o.limp ? '1 = limp (only call)' : ''; say.className = 'small mute';
+  box.oninput = () => { const to = read(); say.className = 'small mute'; say.textContent = !(to > 0) ? '' : o.limp && to === LIMP ? 'Limp: only calls 1 bb' : to >= o.most ? 'All-in' : verb === 'bets' ? `${pct(to / o.pot, 0)} of the pot` : o.bet > 1 ? `${num(to / o.bet, 1)} times the bet` : ''; };
   f.onsubmit = e => {
     e.preventDefault(); const to = read(), usual = o.to.findIndex(x => Math.abs(x - to) < 0.005), wrong = text => { say.className = 'small neg'; say.textContent = text; box.focus(); };
     if (!(to > 0)) wrong('Type a number, like 3.5.');
     else if (usual >= 0) d.act(usual);
-    else if (to < o.least) wrong(verb === 'bets' ? `The smallest bet is ${+o.least.toFixed(2)} bb.` : `The smallest raise is to ${+o.least.toFixed(2)} bb.`);
+    else if (to < o.least && !(o.limp && to === LIMP)) wrong(o.limp ? `Type 1 for a limp, or at least ${o.least} for a raise.` : verb === 'bets' ? `The smallest bet is ${+o.least.toFixed(2)} bb.` : `The smallest raise is to ${+o.least.toFixed(2)} bb.`);
     else if (o.go(to) === false) wrong('One of the players never gets here when playing well, so there is nothing to solve.');
   };
 }
@@ -430,7 +454,7 @@ const randomCards = (used, n) => { const left = [...'shdc'].flatMap(s => [...'AK
 
 function dealFlop(pot) {
   const same = lastFlop && !lastFlop.some(c => held().includes(c)), deal = cards => { lastFlop = cards; const sizes = sizesFor(pot); go([...steps, { k: 'flop', cards, sizes, light: need(pot, sizes)?.light || 0, extra: extraHands(pot) }]); };
-  const callers = pot.names.filter((_, p) => p !== pot.raiser), one = pot.ranges ? `${list(callers)} only called before the flop, so they get one size here.` : pot.raiser === 1 ? `${callers[0]} only called before the flop, so ${callers[0]} gets one size for betting first.` : '';
+  const callers = pot.names.filter((_, p) => p !== pot.raiser), one = pot.raiser == null ? (pot.ranges ? `Nobody raised before the flop, so only ${pot.names.at(-1)}, who acts last, gets all of these. The others get one.` : '') : pot.ranges ? `${list(callers)} only called before the flop, so they get one size here.` : pot.raiser === 1 ? `${callers[0]} only called before the flop, so ${callers[0]} gets one size for betting first.` : '';
   const el = scene({ title: 'Deal the flop', text: `${list(pot.names)} see the flop. Pick three cards.`, ranges: startRanges(pot, pot),
     body: `<div class="deal">${deck(held())}<div><div class="row"><button type="button" class="ghost" id="hdRandom">Random flop</button>${same ? `<button type="button" class="ghost" id="hdSame">Same flop as before ${lastFlop.map(chip).join('')}</button>` : ''}</div>
       <h3 style="margin-top:18px">Bet sizes on the flop, in % of the pot</h3><div class="row picks" id="hdSizes" role="group" aria-label="Bet sizes on the flop" style="margin-top:8px"></div>${pot.ranges ? '<div class="row picks" style="margin-top:10px"><button type="button" class="ghost sm" id="hdRiver">Also plan bets on the river</button><span class="mute small">A bit more exact, but much slower</span></div>' : ''}<p class="small" id="hdNeed" role="status" style="margin:8px 0 0"></p>

@@ -17,14 +17,16 @@ export const RAISES = { none: { rs: '', mr: 0 }, flop: { rs: '60 / / ', mr: 1 } 
 // their card is dealt (see solver.js). Until then the flop solve plays them with one size.
 export const BET_SIZES = [33, 50, 75, 100, 125, 150];
 const ALL = BET_SIZES.join(', ');
-// Someone who only called before the flop rarely bets first, so that player gets one size for it. This saves a quarter of the memory or more.
-// Three players: only the last raiser gets all of them. That takes far more memory, so it can also be done `light`:
+// Someone who only called a raise before the flop rarely bets first, so that player gets one size for it. This saves a quarter of the memory
+// or more. If nobody raised (raiser is null), both get all of them.
+// Three players: only the last raiser gets all of them, or the last to act if nobody raised. That takes far more memory, so it can also be
+// done `light`:
 //   1 = without bets on the river until it is dealt. The turn then also has a bet of 260%, as much as 75% on the turn and again on the river.
 //       Without it, strong hands could not win enough later, and would raise too early.
 //   2 = without bets on the river, and without raises on the flop
 export function flopSizes(pot, sizes, light = 0) {
-  const l = sizes.join(', '); if (!pot.ranges) return { ob: `${pot.raiser === 0 ? l : sizes[0]} / 75 / 75`, ib: `${l} / 75 / 75`, ...RAISES.flop, ai: false };
-  return { bs: pot.ranges.map((_, p) => `${p === pot.raiser ? l : sizes[0]} / ${light === 1 ? '75, 260' : 75} / ${light ? '' : 75}`), ...(light > 1 ? RAISES.none : RAISES.flop), ai: false };
+  const l = sizes.join(', '); if (!pot.ranges) return { ob: `${pot.raiser === 1 ? sizes[0] : l} / 75 / 75`, ib: `${l} / 75 / 75`, ...RAISES.flop, ai: false };
+  const most = pot.raiser ?? pot.ranges.length - 1; return { bs: pot.ranges.map((_, p) => `${p === most ? l : sizes[0]} / ${light === 1 ? '75, 260' : 75} / ${light ? '' : 75}`), ...(light > 1 ? RAISES.none : RAISES.flop), ai: false };
 }
 const LATER = { turn: { ob: ` / ${ALL} / 75`, ib: ` / ${ALL} / 75`, rs: '60', mr: 1, ai: false }, river: { ob: ALL, ib: ALL, rs: '60', mr: 1, ai: false } };
 

@@ -2,6 +2,18 @@
 
 All notable changes to GTO Lab. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.18.0] - 2026-12-27
+
+### Added
+- **Limping before the flop.** On the Solver page, type **1** in the size box when nobody has come in yet, and that player only calls 1 bb. The others can then fold, call or raise, the big blind can check, and the hand goes on to the flop, turn and river as usual, with two or three players.
+  - No waiting: the answers are solved in advance, for a limp from each of the five seats. They are in two new files, loaded only when somebody limps (1.3 and 1.6 MB).
+  - **Two kinds of limper.** Pick whether this player limps with weaker hands and raises the best, or limps with every good hand, even aces. It matters a lot: after a limp from the first seat, the button raises 41% of hands against the first kind and 5.5% against the second.
+- Raises over a limp can have any size too, like all other raises.
+
+The [write-up](docs/how-it-works.md#a-limp) has the rules, the numbers and how exact they are.
+
+Three new tests (98 in total).
+
 ## [3.17.0] - 2026-12-25
 
 ### Changed

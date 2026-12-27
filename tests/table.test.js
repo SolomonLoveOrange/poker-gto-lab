@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { CLASS_SIZE, classIdByName, classWeights, parseRange } from '../src/engine/poker.js';
-import { MAX_WAY, SEATS, STACK, buildTable, chance, decodeTable, encodeTable, leastRaise, rangesAt } from '../src/engine/table.js';
+import { LIMP, MAX_WAY, SEATS, STACK, buildTable, canLimp, chance, decodeLimps, decodeTable, encodeTable, flopSpot, leastRaise, rangesAt, weakLimps } from '../src/engine/table.js';
 import { DEFAULT_RFI } from '../src/open-charts.js';
 import { TableSolver, decodeThree, encodeThree, raiseTree, solveRaise } from '../src/engine/table-solver.js';
 import { loadEquityTable, readData } from './helpers.js';
@@ -103,6 +103,47 @@ test('solving the usual size again gives the answers of the table', () => {
   answers(usual.root).forEach((x, a) => assert.ok(Math.abs(x - was[a]) < 0.02, `big blind: ${x} vs ${was[a]}`));
   const now = answers(big.root); assert.ok(now[0] > was[0] + 0.2 && now[1] < was[1] / 3, `twice the price, so the big blind folds far more: ${now} vs ${was}`);
   assert.ok(Math.abs(now[0] - 0.806) < 0.03, 'as in a solve that ran ten times as long');
+});
+
+// ---------------- the first player in only calls ----------------
+const limps = decodeLimps(solved, unzip('limps-all.bin')), weak = decodeLimps(solved, unzip('limps-weak.bin')), labels = n => n.actions.map(a => a.label);
+
+test('a limp follows the rules', () => {
+  assert.ok(canLimp(tree.root) && canLimp(walk(tree.root, 'Fold', 'Fold', 'Fold', 'Fold')) && !canLimp(walk(tree.root, 'Raise')), 'only while nobody has come in');
+  const hj = walk(limps[0].root, 'Limp'); assert.ok(!canLimp(hj)); assert.equal(leastRaise(hj), 2);
+  assert.deepEqual([SEATS[hj.player], ...labels(hj)], ['HJ', 'Fold', 'Call 1', 'Raise to 4']);
+  const co = walk(hj, 'Call'); assert.ok(co.full); assert.deepEqual(labels(co), ['Fold', 'Raise to 5'], 'with the big blind, three players are in already');
+  const alone = walk(hj, 'Fold', 'Fold', 'Fold'), bb = walk(alone, 'Fold'); assert.deepEqual(labels(alone), ['Fold', 'Call 0.5', 'Raise to 5'], 'the small blind is out of position'); assert.deepEqual(labels(bb), ['Check', 'Raise to 5']);
+  const flop = walk(bb, 'Check'); assert.deepEqual([flop.type, flop.level, flop.alive, flop.pot], ['flop', 0, [0, 5], 2.5]);
+  const back = walk(bb, 'Raise'); assert.equal(SEATS[back.player], 'UTG', 'the limper has to answer a raise'); assert.deepEqual(labels(back), ['Fold', 'Call 4', '3-bet to 15']);
+  assert.deepEqual(labels(walk(limps[4].root, 'Limp')), ['Check', 'Raise to 4'], 'against the small blind, the big blind acts last');
+  for (const t of limps) for (const e of t.ends) { if (e.type !== 'win') assert.equal(new Set(e.alive.map(p => e.c[p])).size, 1); if (e.type === 'flop') assert.ok(e.alive.length <= MAX_WAY); }
+  // a typed raise over a limp goes on by the same rules
+  const big = raiseTree(hj, 6).t; assert.deepEqual(labels(big.root), ['Fold', 'Call 1', 'Raise to 6']); assert.deepEqual(labels(walk(big.root, 'Raise')), ['Fold', 'Call 6', '3-bet to 18']); assert.deepEqual(rangesAt(big.root), rangesAt(hj));
+});
+
+test('the answers to a limp are complete and make sense', () => {
+  const id = classIdByName, often = limps.map(t => mix(t.root)[1]); assert.ok(often.every((x, i) => !i || x > often[i - 1]), `later seats limp more: ${often}`);
+  assert.throws(() => decodeLimps(solved, unzip('limps-all.bin').subarray(0, -1)), /does not fit/);
+  const visit = (n, x) => {
+    if (n.type !== 'node') return; for (let h = 0; h < N; h += 3) { let left = 1; n.actions.forEach((_, a) => { const p = chance(n, a, h); assert.ok(p >= 0 && p <= 1); left -= p; }); assert.ok(Math.abs(left) < 1e-9); }
+    if (x < 1e-3) return; const r = rangesAt(n)[n.player]; if (r[id('AA')] > 0.05 && n.actions[0].kind === 'fold') assert.ok(chance(n, 0, id('AA')) < 0.03, 'aces fold');
+    n.children.forEach((c, a) => visit(c, x * share(r, h => chance(n, a, h))));
+  };
+  for (const trees of [limps, weak]) trees.forEach((t, seat) => { assert.equal(t.root.player, seat); assert.equal(chance(t.root, 1, id('AA')), trees === limps ? 1 : 0); visit(walk(t.root, 'Limp'), 1); });
+  // a weak limper has what the button opens and UTG doesn't, so everyone behind raises far more often
+  const w0 = weakLimps(solved), btn = walk(solved.root, 'Fold', 'Fold', 'Fold');
+  for (const t of weak) for (let h = 0; h < N; h++) { assert.ok(Math.abs(chance(t.root, 1, h) - w0[N + h]) < 0.0051); assert.ok(Math.abs(w0[h] + w0[N + h] - 1) < 1e-9 && w0[N + h] <= chance(btn, 1, h)); }
+  for (let seat = 0; seat < 5; seat++) for (let x = walk(limps[seat].root, 'Limp'), y = walk(weak[seat].root, 'Limp'); x.type === 'node'; x = x.children[0], y = y.children[0]) assert.ok(mix(y).at(-1) > 1.5 * mix(x).at(-1), `${SEATS[x.player]} raises ${mix(y).at(-1)} vs ${mix(x).at(-1)}`);
+  // solved again from nothing: the small blind limps, and the big blind answers
+  const at = walk(solved.root, 'Fold', 'Fold', 'Fold', 'Fold'), s = new TableSolver({ ...extra(), typed: { at, to: LIMP }, start: rangesAt(at) }); s.iterate(1500); assert.ok(Math.max(...s.check().gain) < 0.001);
+  const w = new Float64Array(N).fill(1), bb = walk(s.t.root, 'Limp'); assert.ok(Math.abs(share(w, h => s.t.root.now[N + h]) - often[4]) < 0.01); assert.ok(Math.abs(share(w, h => bb.now[N + h]) - mix(walk(limps[4].root, 'Limp'))[1]) < 0.01);
+});
+
+test('a limped pot can be played after the flop', () => {
+  const two = flopSpot(walk(limps[4].root, 'Limp', 'Check')); assert.deepEqual([two.names, two.pot, two.stack, two.raiser, two.level], [['SB', 'BB'], 2, 99, null, 0]); assert.ok(two.oop && two.ip);
+  const three = flopSpot(walk(limps[3].root, 'Limp', 'Call', 'Check')); assert.deepEqual([three.names, three.pot, three.raiser, three.ranges.length], [['SB', 'BB', 'BTN'], 3, null, 3]);
+  const raised = flopSpot(walk(limps[3].root, 'Limp', 'Fold', 'Raise', 'Call')); assert.deepEqual([raised.names[raised.raiser], raised.pot, raised.level], ['BB', 10.5, 1]);
 });
 
 test('the equities for three players are complete', () => {

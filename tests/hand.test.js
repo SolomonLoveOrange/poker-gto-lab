@@ -41,6 +41,8 @@ test('bet sizes on the flop: every pot can be solved, and only the last raiser c
   const all = flopSizes({ raiser: 0 }, BET_SIZES), caller = flopSizes({ raiser: 1 }, [50, 125]);
   assert.deepEqual([parseSizes(all.ob), parseSizes(all.ib)], [[BET_SIZES, [75], [75]], [BET_SIZES, [75], [75]]]);
   assert.deepEqual([parseSizes(caller.ob)[0], parseSizes(caller.ib)[0]], [[50], [50, 125]]);
+  const limped = flopSizes({ raiser: null }, [50, 125]), limped3 = flopSizes({ raiser: null, ranges: ['', '', ''] }, [50, 125]);
+  assert.equal(limped.ob, limped.ib, 'nobody raised: both get all sizes'); assert.deepEqual(limped3.bs.map(t => parseSizes(t)[0]), [[50], [50], [50, 125]], 'three players: the last to act');
   const need = (pot, sizes) => { const { cfg, weights } = spotJob({ ...pot, ...flopSizes(pot, sizes), board: ['Kh', '7d', '2c'] }); return estimate(cfg, weights).bytes / 1e9; };
   const [srp, bet3, bet4] = [flop('Raise', 'Fold', 'Call'), flop('Raise', 'Fold', '3-bet', 'Call'), flop('Raise', 'Fold', '3-bet', '4-bet', 'Call')];
   assert.ok(need(srp, [33]) < need(srp, [33, 75]) && need(srp, [33, 75]) < 2, 'the most common pot, with two sizes, in the default limit of 2 GB');
